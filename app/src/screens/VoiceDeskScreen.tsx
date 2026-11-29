@@ -2,17 +2,10 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import type { CompositeNavigationProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import {
-  RecordingPresets,
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-  useAudioRecorder,
-} from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Linking,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -46,8 +39,7 @@ import {
 import type { AssetSummary } from "../lib/types";
 import {
   playVoiceAudio,
-  readRecordedFileAsBase64,
-  startWebMicRecording,
+  startMicRecording,
   stopVoiceAudio,
   type ActiveRecording,
 } from "../lib/voiceAudio";
@@ -92,7 +84,6 @@ export function VoiceDeskScreen() {
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const activeRecordingRef = useRef<ActiveRecording | null>(null);
-  const nativeRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const [turns, setTurns] = useState<ChatTurn[]>([
     {
@@ -210,85 +201,28 @@ export function VoiceDeskScreen() {
   const onMicPress = async () => {
     setError(null);
 
-    // ---- Web microphone capture ----
-    if (Platform.OS === "web") {
-      if (recording && activeRecordingRef.current) {
-        setRecording(false);
-        const captured = await activeRecordingRef.current.stop();
-        activeRecordingRef.current = null;
-        if (captured) {
-          await submitTurn({
-            audioBase64: captured.audioBase64,
-            audioMimeType: captured.mimeType,
-          });
-        }
+    if (recording && activeRecordingRef.current) {
+      setRecording(false);
+      const captured = await activeRecordingRef.current.stop();
+      activeRecordingRef.current = null;
+      if (!captured) {
+        setError("No audio was captured. Speak for a couple seconds and tap again.");
         return;
       }
-
-      try {
-        const rec = await startWebMicRecording();
-        if (!rec) {
-          setError("Browser microphone is not available.");
-          return;
-        }
-        activeRecordingRef.current = rec;
-        setRecording(true);
-      } catch {
-        setError("Microphone permission was denied.");
-      }
-      return;
-    }
-
-    // ---- Native Android / iOS microphone capture (expo-audio -> ElevenLabs Scribe STT) ----
-    if (recording) {
-      setRecording(false);
-      try {
-        await nativeRecorder.stop();
-        await setAudioModeAsync({
-          allowsRecording: false,
-          playsInSilentMode: true,
-        });
-        const uri = nativeRecorder.uri;
-        if (!uri) {
-          setError("No audio was captured. Try speaking for a couple seconds.");
-          return;
-        }
-        const audioBase64 = await readRecordedFileAsBase64(uri);
-        if (!audioBase64) {
-          setError("Could not read recorded audio file.");
-          return;
-        }
-        await submitTurn({
-          audioBase64,
-          audioMimeType: "audio/m4a",
-        });
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to finish voice recording."
-        );
-      }
+      await submitTurn({
+        audioBase64: captured.audioBase64,
+        audioMimeType: captured.mimeType,
+      });
       return;
     }
 
     try {
-      stopVoiceAudio();
-      const perm = await requestRecordingPermissionsAsync();
-      if (!perm.granted) {
-        setError("Microphone permission is required to talk to VoxVault.");
-        return;
-      }
-      await setAudioModeAsync({
-        allowsRecording: true,
-        playsInSilentMode: true,
-      });
-      await nativeRecorder.prepareToRecordAsync();
-      nativeRecorder.record();
+      const rec = await startMicRecording();
+      activeRecordingRef.current = rec;
       setRecording(true);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Could not start microphone. Rebuild the Android dev client once (`npx expo run:android`) to link expo-audio."
+        err instanceof Error ? err.message : "Could not start microphone."
       );
     }
   };
