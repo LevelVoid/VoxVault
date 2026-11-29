@@ -1,21 +1,21 @@
-/** Dark, high-contrast palette shared across native and web. */
+/** Obsidian & Collector Gold palette for VoxVault Deal Desk. */
 export const colors = {
-  background: "#070b14",
-  surface: "#0f172a",
-  surfaceRaised: "#16213a",
-  border: "#24324d",
-  text: "#f8fafc",
-  muted: "#94a3b8",
-  faint: "#64748b",
-  accent: "#5eead4",
-  accentSoft: "rgba(94, 234, 212, 0.12)",
-  accentText: "#042f2e",
+  background: "#09090b",
+  surface: "#131318",
+  surfaceRaised: "#1c1c24",
+  border: "#2a2a36",
+  text: "#fafafa",
+  muted: "#a1a1aa",
+  faint: "#71717a",
+  accent: "#f5c451",
+  accentSoft: "rgba(245, 196, 81, 0.14)",
+  accentText: "#171204",
   warning: "#fbbf24",
-  warningSoft: "rgba(251, 191, 36, 0.12)",
-  danger: "#f87171",
-  dangerSoft: "rgba(248, 113, 113, 0.12)",
-  success: "#4ade80",
-  successSoft: "rgba(74, 222, 128, 0.12)",
+  warningSoft: "rgba(251, 191, 36, 0.14)",
+  danger: "#fb7185",
+  dangerSoft: "rgba(251, 113, 133, 0.14)",
+  success: "#34d399",
+  successSoft: "rgba(52, 211, 153, 0.14)",
 } as const;
 
 export const spacing = {
