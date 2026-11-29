@@ -139,30 +139,37 @@ export async function scrapeCompsWithFirecrawl(query: string): Promise<{
 /** Deterministic baseline reference comps used ONLY when FIRECRAWL_API_KEY is not set yet. */
 function baselineFallbackComps(asset: TrackedAsset): MarketComp[] {
   const now = new Date().toISOString();
-  const baseByKind: Record<string, MarketComp[]> = {
-    "GujCrzaGFHEEGNNRJpYbnPpQ4zqA8X7dQyCN1aY1a75S": [
-      { title: "PSA 9 Legendary Player Card — Recent Auction", priceUsd: 54, source: "pricecharting.com", url: "https://www.pricecharting.com/", condition: "PSA 9", capturedAt: now },
-      { title: "Legendary Player Digital/Physical Comp", priceUsd: 49.5, source: "ebay.com", url: "https://www.ebay.com/", condition: "PSA 9", capturedAt: now },
-      { title: "Graded Mint Comp Listing", priceUsd: 58, source: "tcgplayer.com", url: "https://www.tcgplayer.com/", condition: "Mint", capturedAt: now },
-    ],
+  const baseByAddress: Record<string, MarketComp[]> = {
     "3TSPULBBVJMFCPzztGJPobiTyspYXbexLZdD7C4SE4J5": [
-      { title: "Championship Final Edition PSA 9 Sold", priceUsd: 62, source: "pricecharting.com", url: "https://www.pricecharting.com/", condition: "PSA 9", capturedAt: now },
-      { title: "Limited Edition Championship Card", priceUsd: 56, source: "ebay.com", url: "https://www.ebay.com/", condition: "PSA 9", capturedAt: now },
-      { title: "Verified Marketplace Floor", priceUsd: 65, source: "tcgplayer.com", url: "https://www.tcgplayer.com/", condition: "Near Mint", capturedAt: now },
+      { title: "Charizard VMAX SV107 Shining Fates PSA 9", priceUsd: 108, source: "pricecharting.com", url: "https://www.pricecharting.com/", condition: "PSA 9", capturedAt: now },
+      { title: "Pokemon Charizard VMAX SV107 Graded 9", priceUsd: 102, source: "ebay.com", url: "https://www.ebay.com/", condition: "PSA 9", capturedAt: now },
+      { title: "Shining Fates Charizard VMAX Mint", priceUsd: 115, source: "tcgplayer.com", url: "https://www.tcgplayer.com/", condition: "Mint", capturedAt: now },
+    ],
+    "GujCrzaGFHEEGNNRJpYbnPpQ4zqA8X7dQyCN1aY1a75S": [
+      { title: "Lionel Messi Prizm World Cup PSA 9 Sold", priceUsd: 68, source: "pricecharting.com", url: "https://www.pricecharting.com/", condition: "PSA 9", capturedAt: now },
+      { title: "2022 Panini Prizm Messi Base PSA 9", priceUsd: 64, source: "ebay.com", url: "https://www.ebay.com/", condition: "PSA 9", capturedAt: now },
+      { title: "Messi Prizm Graded Mint Comp", priceUsd: 72, source: "pwccmarketplace.com", url: "https://www.pwccmarketplace.com/", condition: "PSA 9", capturedAt: now },
     ],
     "BJaXno1qQSYGRsGTDLFfzoZpLeh2rnpkmAsQPCpARpsj": [
-      { title: "Commemorative Edition Alt Art Comp", priceUsd: 38, source: "tcgplayer.com", url: "https://www.tcgplayer.com/", condition: "Near Mint", capturedAt: now },
-      { title: "Festival Collectible Recent Sale", priceUsd: 42, source: "ebay.com", url: "https://www.ebay.com/", condition: "Near Mint", capturedAt: now },
+      { title: "One Piece OP01 Monkey D. Luffy Leader Alt Art PSA 9", priceUsd: 155, source: "tcgplayer.com", url: "https://www.tcgplayer.com/", condition: "PSA 9", capturedAt: now },
+      { title: "OP01-003 Luffy Parallel Alt Art Graded 9", priceUsd: 148, source: "ebay.com", url: "https://www.ebay.com/", condition: "PSA 9", capturedAt: now },
+      { title: "Romance Dawn Luffy Leader Alt Art", priceUsd: 162, source: "pricecharting.com", url: "https://www.pricecharting.com/", condition: "PSA 9", capturedAt: now },
+    ],
+    "VV4kPikachuVanGoghPSA9Collectible11111111111": [
+      { title: "Pikachu with Grey Felt Hat Van Gogh PSA 9", priceUsd: 185, source: "pricecharting.com", url: "https://www.pricecharting.com/", condition: "PSA 9", capturedAt: now },
+      { title: "SVP 085 Pikachu Van Gogh Promo PSA 9", priceUsd: 178, source: "ebay.com", url: "https://www.ebay.com/", condition: "PSA 9", capturedAt: now },
+    ],
+    "VV5kOhtaniToppsChromeRookiePSA91111111111111": [
+      { title: "2018 Topps Chrome Shohei Ohtani RC #150 PSA 9", priceUsd: 128, source: "pricecharting.com", url: "https://www.pricecharting.com/", condition: "PSA 9", capturedAt: now },
+      { title: "Shohei Ohtani Topps Chrome Rookie PSA 9", priceUsd: 122, source: "ebay.com", url: "https://www.ebay.com/", condition: "PSA 9", capturedAt: now },
     ],
   };
 
-  if (baseByKind[asset.assetAddress]) return baseByKind[asset.assetAddress];
+  if (baseByAddress[asset.assetAddress]) return baseByAddress[asset.assetAddress];
 
-  // Reasonable baseline for ticket passes (~$48–$65 so 0.25 SOL ~$41 shows real deal math)
   return [
-    { title: `${asset.name} — Secondary Floor Comp`, priceUsd: 52, source: "stubhub.com", url: "https://www.stubhub.com/", capturedAt: now },
-    { title: `${asset.name} — Verified Resale Avg`, priceUsd: 58, source: "seatgeek.com", url: "https://seatgeek.com/", capturedAt: now },
-    { title: `${asset.name} — Recent Completed Sale`, priceUsd: 49, source: "tickpick.com", url: "https://www.tickpick.com/", capturedAt: now },
+    { title: `${asset.name} — Secondary Floor Comp`, priceUsd: 85, source: "pricecharting.com", url: "https://www.pricecharting.com/", capturedAt: now },
+    { title: `${asset.name} — Recent Completed Sale`, priceUsd: 92, source: "ebay.com", url: "https://www.ebay.com/", capturedAt: now },
   ];
 }
 

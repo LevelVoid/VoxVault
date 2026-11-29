@@ -1,61 +1,59 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type {
+  FeedActivityItem,
   PriceSnapshot,
   RecommendedAction,
   TrackedAsset,
   WatchlistItem,
 } from "./types.js";
 
-// Seed catalog mapping AssetX's live Devnet Metaplex Core collectibles & tickets
-// to real-world collectible market queries for Firecrawl valuation.
+// Curated catalog of real, high-liquidity graded collectibles for VoxVault.
+// Replaces legacy event-ticket demo fixtures with real TCG & sports card comps.
 export const DEFAULT_TRACKED_ASSETS: TrackedAsset[] = [
-  {
-    assetAddress: "GujCrzaGFHEEGNNRJpYbnPpQ4zqA8X7dQyCN1aY1a75S",
-    kind: "collectible",
-    name: "Legendary Player Digital Card",
-    category: "Sports & TCG Card",
-    searchQuery: "PSA 9 Lionel Messi Prizm soccer card sold price",
-    grade: "PSA 9 Mint",
-  },
   {
     assetAddress: "3TSPULBBVJMFCPzztGJPobiTyspYXbexLZdD7C4SE4J5",
     kind: "collectible",
-    name: "Championship Final Limited Edition",
-    category: "Commemorative Collectible",
-    searchQuery: "PSA 9 Pokemon Charizard VMAX sold price",
+    name: "Charizard VMAX SV107 · PSA 9",
+    category: "Pokémon TCG",
+    searchQuery: "Charizard VMAX SV107 Shining Fates PSA 9 sold price USD",
+    askSol: 0.52,
+    grade: "PSA 9 Mint",
+  },
+  {
+    assetAddress: "GujCrzaGFHEEGNNRJpYbnPpQ4zqA8X7dQyCN1aY1a75S",
+    kind: "collectible",
+    name: "Lionel Messi Prizm World Cup · PSA 9",
+    category: "Sports Card",
+    searchQuery: "Lionel Messi Panini Prizm World Cup PSA 9 sold price USD",
+    askSol: 0.34,
     grade: "PSA 9 Mint",
   },
   {
     assetAddress: "BJaXno1qQSYGRsGTDLFfzoZpLeh2rnpkmAsQPCpARpsj",
     kind: "collectible",
-    name: "Festival Commemorative Collectible",
-    category: "Limited Drop",
-    searchQuery: "One Piece TCG Monkey D Luffy Leader Alt Art price",
-    grade: "Near Mint",
+    name: "Monkey D. Luffy OP01 Alt Art · PSA 9",
+    category: "One Piece TCG",
+    searchQuery: "One Piece OP01 Monkey D Luffy Leader Alt Art PSA 9 price USD",
+    askSol: 0.78,
+    grade: "PSA 9 Mint",
   },
   {
-    assetAddress: "BMpEwjK86ksVSgGkb6iDFoJvcwzgAhJHMZB7yC5n1r5h",
-    kind: "ticket",
-    name: "Cricket Championship General Stand",
-    category: "Live Sports Pass",
-    searchQuery: "IPL cricket championship stadium ticket resale price USD",
-    grade: "Verified Pass",
+    assetAddress: "VV4kPikachuVanGoghPSA9Collectible11111111111",
+    kind: "collectible",
+    name: "Pikachu Grey Felt Hat Van Gogh · PSA 9",
+    category: "Pokémon TCG",
+    searchQuery: "Pikachu Grey Felt Hat Van Gogh PSA 9 sold price USD",
+    askSol: 0.92,
+    grade: "PSA 9 Mint",
   },
   {
-    assetAddress: "Atu6PvnvyLXnanNxB7wurxhKJUixXPG3nuCMkvw4yeZe",
-    kind: "ticket",
-    name: "Football Final Premium Stand",
-    category: "Live Sports Pass",
-    searchQuery: "Champions League football final premium ticket resale price USD",
-    grade: "Verified Pass",
-  },
-  {
-    assetAddress: "Az62N5vUxVGx9t1M5knKJXJ7AeAYJ1Mt6xqXYWgQjsjh",
-    kind: "ticket",
-    name: "Music Festival VIP Pass",
-    category: "Festival Pass",
-    searchQuery: "Coachella music festival VIP pass resale price USD",
-    grade: "VIP Pass",
+    assetAddress: "VV5kOhtaniToppsChromeRookiePSA91111111111111",
+    kind: "collectible",
+    name: "Shohei Ohtani Topps Chrome RC · PSA 9",
+    category: "Sports Card",
+    searchQuery: "Shohei Ohtani Topps Chrome Rookie PSA 9 sold price USD",
+    askSol: 0.64,
+    grade: "PSA 9 Mint",
   },
 ];
 
@@ -80,6 +78,12 @@ const memoryAssets = new Map<string, TrackedAsset>(
 );
 const memorySnapshots = new Map<string, PriceSnapshot>();
 const memoryWatchlists = new Map<string, WatchlistItem[]>();
+const memoryActivity: FeedActivityItem[] = [];
+
+function pushMemoryActivity(item: FeedActivityItem) {
+  memoryActivity.unshift(item);
+  if (memoryActivity.length > 40) memoryActivity.pop();
+}
 
 export async function ensureTrackedAsset(asset: TrackedAsset): Promise<TrackedAsset> {
   memoryAssets.set(asset.assetAddress, asset);
@@ -152,6 +156,16 @@ export async function listTrackedAssets(): Promise<TrackedAsset[]> {
 
 export async function savePriceSnapshot(snapshot: PriceSnapshot): Promise<PriceSnapshot> {
   memorySnapshots.set(snapshot.assetAddress, snapshot);
+  const assetName =
+    memoryAssets.get(snapshot.assetAddress)?.name ?? snapshot.assetAddress.slice(0, 8);
+  pushMemoryActivity({
+    id: `scan-${Date.now()}-${snapshot.assetAddress.slice(0, 6)}`,
+    kind: "firecrawl_scan",
+    title: `Comps updated · ${assetName}`,
+    detail: `Fair $${snapshot.fairValueUsd.toFixed(0)} (${snapshot.fairValueSol.toFixed(3)} SOL) · ${snapshot.compsCount} comps`,
+    timestamp: snapshot.scrapedAt,
+    sourceEngine: snapshot.sourceEngine,
+  });
   const sb = getSupabaseClient();
   if (!sb) return snapshot;
 
@@ -268,6 +282,13 @@ export async function upsertWatchlistItem(input: {
   const existing = memoryWatchlists.get(input.walletAddress) ?? [];
   const filtered = existing.filter((w) => w.assetAddress !== input.assetAddress);
   memoryWatchlists.set(input.walletAddress, [item, ...filtered]);
+  pushMemoryActivity({
+    id: `watch-${Date.now()}`,
+    kind: "watchlist_alert",
+    title: `Dip alert set · ${input.assetName}`,
+    detail: `Notify at ${item.targetDiscountPct}%+ below fair value`,
+    timestamp: item.createdAt,
+  });
 
   const sb = getSupabaseClient();
   if (sb) {
@@ -309,6 +330,13 @@ export async function logVoiceSession(entry: {
   intent: string;
   recommendedAction?: RecommendedAction;
 }): Promise<void> {
+  pushMemoryActivity({
+    id: `voice-${Date.now()}`,
+    kind: "voice_turn",
+    title: `Voice Desk · ${entry.intent.replace(/_/g, " ")}`,
+    detail: `"${entry.userTranscript.slice(0, 68)}"`,
+    timestamp: new Date().toISOString(),
+  });
   const sb = getSupabaseClient();
   if (!sb) return;
   const { error } = await sb.from("voice_sessions").insert({
@@ -321,4 +349,65 @@ export async function logVoiceSession(entry: {
   if (error) {
     console.warn("[supabase] insert voice_session failed:", error.message);
   }
+}
+
+export async function listRecentActivity(limit = 25): Promise<FeedActivityItem[]> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    return memoryActivity.slice(0, limit);
+  }
+
+  const events: FeedActivityItem[] = [];
+  const [snapsRes, voiceRes, watchRes] = await Promise.all([
+    sb
+      .from("price_snapshots")
+      .select("id, asset_address, fair_value_usd, fair_value_sol, comps_count, source_engine, scraped_at")
+      .order("scraped_at", { ascending: false })
+      .limit(12),
+    sb
+      .from("voice_sessions")
+      .select("id, user_transcript, intent, created_at")
+      .order("created_at", { ascending: false })
+      .limit(12),
+    sb
+      .from("watchlists")
+      .select("id, asset_name, target_discount_pct, created_at")
+      .order("created_at", { ascending: false })
+      .limit(10),
+  ]);
+
+  for (const s of snapsRes.data ?? []) {
+    const assetName = memoryAssets.get(s.asset_address)?.name ?? s.asset_address.slice(0, 8);
+    events.push({
+      id: `snap-${s.id}`,
+      kind: "firecrawl_scan",
+      title: `Comps updated · ${assetName}`,
+      detail: `Fair $${Number(s.fair_value_usd).toFixed(0)} (${Number(s.fair_value_sol).toFixed(3)} SOL) · ${s.comps_count} comps`,
+      timestamp: s.scraped_at,
+      sourceEngine: s.source_engine,
+    });
+  }
+
+  for (const v of voiceRes.data ?? []) {
+    events.push({
+      id: `voice-${v.id}`,
+      kind: "voice_turn",
+      title: `Voice Desk · ${String(v.intent || "query").replace(/_/g, " ")}`,
+      detail: `"${String(v.user_transcript || "").slice(0, 68)}"`,
+      timestamp: v.created_at,
+    });
+  }
+
+  for (const w of watchRes.data ?? []) {
+    events.push({
+      id: `watch-${w.id}`,
+      kind: "watchlist_alert",
+      title: `Dip alert set · ${w.asset_name}`,
+      detail: `Notify at ${w.target_discount_pct}%+ below fair value`,
+      timestamp: w.created_at,
+    });
+  }
+
+  events.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  return events.length > 0 ? events.slice(0, limit) : memoryActivity.slice(0, limit);
 }

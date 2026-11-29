@@ -18,9 +18,11 @@ import {
   transcribeAudioBase64,
 } from "./elevenlabs.js";
 import {
+  DEFAULT_TRACKED_ASSETS,
   ensureTrackedAsset,
   getTrackedAsset,
   isSupabaseConfigured,
+  listRecentActivity,
   listTrackedAssets,
   listWatchlist,
   upsertWatchlistItem,
@@ -57,6 +59,45 @@ app.get("/api/health", async (_req, res) => {
 });
 
 // ---- Valuation & Firecrawl Comps ----
+
+// Full curated collectibles catalog with live Firecrawl fair-value comps
+app.get("/api/market/catalog", async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === "true" || req.query.refresh === "1";
+    const items = await Promise.all(
+      DEFAULT_TRACKED_ASSETS.map(async (asset) => {
+        const snapshot = await getOrRefreshSnapshot(asset, forceRefresh);
+        const analysis = buildDealAnalysis(snapshot, asset.askSol);
+        return {
+          asset,
+          askSol: asset.askSol,
+          analysis,
+        };
+      })
+    );
+    items.sort((a, b) => (b.analysis.discountPct ?? -999) - (a.analysis.discountPct ?? -999));
+    res.json({
+      solUsdRate: items[0]?.analysis.solUsdRate ?? (await getSolUsdRate()),
+      items,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to load catalog",
+    });
+  }
+});
+
+// Live VoxVault Intelligence Activity Feed (Firecrawl scans, Voice Desk turns, Watchlist alerts)
+app.get("/api/activity", async (_req, res) => {
+  try {
+    const items = await listRecentActivity(25);
+    res.json({ items });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to load activity",
+    });
+  }
+});
 
 // Batch evaluate active listings (used by MarketplaceScreen)
 app.post("/api/market/evaluate", async (req, res) => {

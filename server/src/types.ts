@@ -6,9 +6,19 @@ export type TrackedAsset = {
   name: string;
   category: string;
   searchQuery: string;
+  askSol?: number;
   referenceUrl?: string | null;
   imageUrl?: string | null;
   grade?: string | null;
+};
+
+export type FeedActivityItem = {
+  id: string;
+  kind: "firecrawl_scan" | "voice_turn" | "watchlist_alert";
+  title: string;
+  detail: string;
+  timestamp: string;
+  sourceEngine?: string;
 };
 
 export type MarketComp = {
