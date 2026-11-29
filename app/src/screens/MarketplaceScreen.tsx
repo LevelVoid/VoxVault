@@ -9,6 +9,10 @@ import { EmptyState } from "../components/EmptyState";
 import { LoadingView, Screen } from "../components/Screen";
 import { WalletButton } from "../components/WalletButton";
 import { describeError } from "../lib/errors";
+import {
+  evaluateMarketListings,
+  type DealAnalysis,
+} from "../lib/intelligence";
 import { fetchActiveListings, resolveListing } from "../lib/marketplace";
 import type { AssetSummary } from "../lib/types";
 import type { RootStackParamList } from "../navigation/types";
@@ -19,8 +23,8 @@ type Filter = "all" | "ticket" | "collectible";
 
 const filters: Array<{ key: Filter; label: string }> = [
   { key: "all", label: "All" },
-  { key: "ticket", label: "Tickets" },
   { key: "collectible", label: "Collectibles" },
+  { key: "ticket", label: "Passes" },
 ];
 
 export function MarketplaceScreen() {
@@ -29,14 +33,17 @@ export function MarketplaceScreen() {
   const { program } = useAppWallet();
 
   const [items, setItems] = useState<AssetSummary[]>([]);
+  const [valuations, setValuations] = useState<Record<string, DealAnalysis>>({});
+  const [scanningComps, setScanningComps] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
 
   const load = useCallback(
-    async (isRefresh = false) => {
+    async (isRefresh = false, forceComps = false) => {
       if (isRefresh) setRefreshing(true);
+      if (forceComps) setScanningComps(true);
       setError(null);
       try {
         const records = await fetchActiveListings(program);
@@ -53,14 +60,21 @@ export function MarketplaceScreen() {
             }
           })
         );
-        setItems(
-          summaries.filter((summary): summary is AssetSummary => Boolean(summary))
+        const valid = summaries.filter((summary): summary is AssetSummary =>
+          Boolean(summary)
         );
+        setItems(valid);
+
+        if (valid.length > 0) {
+          const vals = await evaluateMarketListings(valid, forceComps);
+          setValuations(vals);
+        }
       } catch (cause) {
         setError(describeError(cause));
       } finally {
         setLoading(false);
         setRefreshing(false);
+        setScanningComps(false);
       }
     },
     [program]
@@ -89,14 +103,14 @@ export function MarketplaceScreen() {
       <View style={styles.hero}>
         <View style={styles.heroTop}>
           <View style={styles.heroText}>
-            <Text style={styles.eyebrow}>SOLANA DEVNET · DEMO MARKET</Text>
-            <Text style={styles.title}>AssetX</Text>
+            <Text style={styles.eyebrow}>SOLANA DEVNET · LIVE COMPS</Text>
+            <Text style={styles.title}>VoxVault</Text>
           </View>
           <WalletButton />
         </View>
         <Text style={styles.subtitle}>
-          A secondary market for transferable event tickets and Metaplex Core
-          collectibles, settled atomically in native SOL.
+          Live Solana Devnet collectibles & passes enriched with Firecrawl fair-value
+          market comps and atomic MWA settlement.
         </Text>
       </View>
 
@@ -116,6 +130,16 @@ export function MarketplaceScreen() {
             </Pressable>
           );
         })}
+        <Pressable
+          accessibilityRole="button"
+          disabled={scanningComps}
+          onPress={() => void load(false, true)}
+          style={[styles.chip, styles.chipActive]}
+        >
+          <Text style={[styles.chipText, styles.chipTextActive]}>
+            {scanningComps ? "Scanning…" : "↻ Scan Comps"}
+          </Text>
+        </Pressable>
         <Text style={styles.count}>
           {visible.length} live {visible.length === 1 ? "listing" : "listings"}
         </Text>
@@ -140,6 +164,7 @@ export function MarketplaceScreen() {
           <AssetCard
             key={`${summary.kind}-${summary.asset.toBase58()}`}
             summary={summary}
+            valuation={valuations[summary.asset.toBase58()]}
             onPress={() =>
               navigation.navigate("AssetDetail", {
                 asset: summary.asset.toBase58(),
@@ -206,7 +231,7 @@ const styles = StyleSheet.create({
   },
   chipActive: {
     backgroundColor: colors.accentSoft,
-    borderColor: "rgba(94, 234, 212, 0.5)",
+    borderColor: "rgba(245, 196, 81, 0.5)",
   },
   chipText: {
     ...typography.small,

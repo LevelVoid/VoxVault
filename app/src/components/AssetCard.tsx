@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { formatSol, timeLeft } from "../lib/format";
+import type { DealAnalysis } from "../lib/intelligence";
 import type { AssetSummary } from "../lib/types";
 import { colors, radius, shadows, spacing, typography } from "../theme";
 import { Artwork } from "./Artwork";
@@ -9,14 +10,33 @@ import { Badge } from "./Badge";
 
 type Props = {
   summary: AssetSummary;
+  valuation?: DealAnalysis;
   onPress: () => void;
 };
 
-export function AssetCard({ summary, onPress }: Props) {
+export function AssetCard({ summary, valuation, onPress }: Props) {
   const isTicket = summary.kind === "ticket";
   const eventDate = summary.ticket
     ? new Date(summary.ticket.eventTimestamp.toNumber() * 1000)
     : null;
+
+  const dealBadge =
+    valuation?.discountPct != null
+      ? {
+          label:
+            valuation.discountPct >= 7
+              ? `${valuation.discountPct}% BELOW MKT`
+              : valuation.discountPct <= -7
+                ? `${Math.abs(valuation.discountPct)}% ABOVE MKT`
+                : "FAIR VALUE",
+          tone:
+            valuation.verdict === "UNDERPRICED"
+              ? ("success" as const)
+              : valuation.verdict === "OVERPRICED"
+                ? ("danger" as const)
+                : ("muted" as const),
+        }
+      : null;
 
   return (
     <Pressable
@@ -28,10 +48,15 @@ export function AssetCard({ summary, onPress }: Props) {
 
       <View style={styles.body}>
         <View style={styles.topRow}>
-          <Badge
-            label={isTicket ? "TICKET" : "COLLECTIBLE"}
-            tone={isTicket ? "ticket" : "collectible"}
-          />
+          <View style={styles.badges}>
+            <Badge
+              label={isTicket ? "TICKET" : "COLLECTIBLE"}
+              tone={isTicket ? "ticket" : "collectible"}
+            />
+            {dealBadge ? (
+              <Badge label={dealBadge.label} tone={dealBadge.tone} />
+            ) : null}
+          </View>
           {summary.expiresAt ? (
             <Text style={styles.expiry}>{timeLeft(summary.expiresAt)}</Text>
           ) : null}
@@ -41,9 +66,11 @@ export function AssetCard({ summary, onPress }: Props) {
           {summary.name}
         </Text>
         <Text style={styles.subtitle} numberOfLines={1}>
-          {eventDate
-            ? `${summary.subtitle} · ${eventDate.toLocaleDateString()}`
-            : summary.subtitle}
+          {valuation
+            ? `Fair Value: $${valuation.fairValueUsd.toFixed(0)} (${valuation.fairValueSol.toFixed(2)} SOL) · ${valuation.compsCount} comps`
+            : eventDate
+              ? `${summary.subtitle} · ${eventDate.toLocaleDateString()}`
+              : summary.subtitle}
         </Text>
 
         <View style={styles.bottomRow}>
@@ -86,6 +113,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: spacing.xs,
+  },
+  badges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+    flex: 1,
   },
   expiry: {
     ...typography.small,

@@ -3,7 +3,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { fetchAsset } from "@metaplex-foundation/mpl-core";
 import { PublicKey, SystemProgram } from "@solana/web3.js";
 import React, { useCallback, useEffect, useState } from "react";
-import { Linking, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Artwork } from "../components/Artwork";
 import { Badge } from "../components/Badge";
@@ -12,6 +12,11 @@ import { Button } from "../components/Button";
 import { LoadingView, Screen } from "../components/Screen";
 import { MPL_CORE_ID } from "../config";
 import { describeError } from "../lib/errors";
+import {
+  fetchAssetValuation,
+  saveWatchlistAlert,
+  type DealAnalysis,
+} from "../lib/intelligence";
 import {
   formatDateTime,
   formatSol,
@@ -61,6 +66,9 @@ export function AssetDetailScreen() {
   const { program, connection, publicKey } = useAppWallet();
 
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [valuation, setValuation] = useState<DealAnalysis | null>(null);
+  const [refreshingComps, setRefreshingComps] = useState(false);
+  const [watching, setWatching] = useState(false);
   const [config, setConfig] = useState<MarketplaceConfigAccount | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -142,6 +150,19 @@ export function AssetDetailScreen() {
               : null,
         });
         setConfirming(false);
+
+        const askSol = listingAccount
+          ? listingAccount.priceLamports.toNumber() / 1_000_000_000
+          : undefined;
+        void fetchAssetValuation({
+          assetAddress: assetKey.toBase58(),
+          name: summary.name,
+          kind,
+          askSol,
+          forceRefresh: isRefresh,
+        }).then((val) => {
+          if (val) setValuation(val);
+        });
       } catch (cause) {
         setMessage({ kind: "error", text: describeError(cause) });
       } finally {
@@ -356,6 +377,113 @@ export function AssetDetailScreen() {
           message={message.text}
           onDismiss={() => setMessage(null)}
         />
+      ) : null}
+
+      {valuation ? (
+        <View style={styles.intelCard}>
+          <View style={styles.intelHeader}>
+            <View style={styles.intelTitleWrap}>
+              <Text style={styles.intelEyebrow}>
+                {valuation.sourceEngine === "firecrawl"
+                  ? "FIRECRAWL LIVE COMPS"
+                  : "MARKET INTELLIGENCE"}
+              </Text>
+              <Text style={styles.intelValue}>
+                ${valuation.fairValueUsd.toFixed(0)}{" "}
+                <Text style={styles.intelSol}>
+                  ({valuation.fairValueSol.toFixed(3)} SOL)
+                </Text>
+              </Text>
+            </View>
+            {valuation.discountPct != null ? (
+              <Badge
+                label={
+                  valuation.discountPct >= 7
+                    ? `${valuation.discountPct}% BELOW MKT`
+                    : valuation.discountPct <= -7
+                      ? `${Math.abs(valuation.discountPct)}% ABOVE MKT`
+                      : "FAIR VALUE"
+                }
+                tone={
+                  valuation.verdict === "UNDERPRICED"
+                    ? "success"
+                    : valuation.verdict === "OVERPRICED"
+                      ? "danger"
+                      : "muted"
+                }
+              />
+            ) : null}
+          </View>
+
+          <Text style={styles.intelMeta}>
+            Range: ${valuation.lowUsd.toFixed(0)} – ${valuation.highUsd.toFixed(0)} ·{" "}
+            {valuation.compsCount} comps · SOL @ ${valuation.solUsdRate.toFixed(0)}
+          </Text>
+
+          {valuation.comps.slice(0, 3).map((comp, idx) => (
+            <Pressable
+              key={`${comp.url}-${idx}`}
+              onPress={() => void Linking.openURL(comp.url)}
+              style={styles.compRow}
+            >
+              <Text style={styles.compSource} numberOfLines={1}>
+                {comp.source} · {comp.title}
+              </Text>
+              <Text style={styles.compPrice}>${comp.priceUsd.toFixed(0)} ↗</Text>
+            </Pressable>
+          ))}
+
+          <View style={styles.intelActions}>
+            <Pressable
+              disabled={refreshingComps}
+              onPress={async () => {
+                setRefreshingComps(true);
+                const askSol = listing
+                  ? listing.account.priceLamports.toNumber() / 1_000_000_000
+                  : undefined;
+                const fresh = await fetchAssetValuation({
+                  assetAddress: detail.asset.toBase58(),
+                  name: summary.name,
+                  kind: detail.kind,
+                  askSol,
+                  forceRefresh: true,
+                });
+                if (fresh) setValuation(fresh);
+                setRefreshingComps(false);
+              }}
+              style={styles.intelBtn}
+            >
+              <Text style={styles.intelBtnText}>
+                {refreshingComps ? "Scraping…" : "↻ Refresh Firecrawl Comps"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              disabled={watching}
+              onPress={async () => {
+                const walletAddr = publicKey?.toBase58() ?? "guest-watcher";
+                const ok = await saveWatchlistAlert({
+                  walletAddress: walletAddr,
+                  assetAddress: detail.asset.toBase58(),
+                  assetName: summary.name,
+                  targetDiscountPct: 10,
+                });
+                if (ok) {
+                  setWatching(true);
+                  setMessage({
+                    kind: "success",
+                    text: "Saved to Supabase watchlist — you'll be alerted on 10%+ dips.",
+                  });
+                }
+              }}
+              style={styles.intelBtn}
+            >
+              <Text style={styles.intelBtnText}>
+                {watching ? "✓ Watching Dip" : "+ Watch Dip Alert"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
       ) : null}
 
       {listing && price ? (
@@ -743,5 +871,80 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     color: colors.faint,
+  },
+  intelCard: {
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: "rgba(245, 196, 81, 0.35)",
+    gap: spacing.sm,
+  },
+  intelHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: spacing.sm,
+  },
+  intelTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  intelEyebrow: {
+    ...typography.label,
+    fontSize: 10,
+    color: colors.accent,
+  },
+  intelValue: {
+    ...typography.title,
+    color: colors.text,
+  },
+  intelSol: {
+    ...typography.body,
+    color: colors.muted,
+    fontWeight: "600",
+  },
+  intelMeta: {
+    ...typography.small,
+    color: colors.muted,
+  },
+  compRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingVertical: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  compSource: {
+    ...typography.small,
+    color: colors.muted,
+    flex: 1,
+  },
+  compPrice: {
+    ...typography.small,
+    color: colors.accent,
+    fontWeight: "700",
+  },
+  intelActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  intelBtn: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+  },
+  intelBtnText: {
+    ...typography.small,
+    color: colors.accent,
+    fontWeight: "700",
   },
 });

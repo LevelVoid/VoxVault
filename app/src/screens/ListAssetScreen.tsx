@@ -3,7 +3,7 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { BN } from "@anchor-lang/core";
 import { PublicKey, SystemProgram } from "@solana/web3.js";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Badge } from "../components/Badge";
 import { Banner, type BannerKind } from "../components/Banner";
@@ -12,6 +12,7 @@ import { Field } from "../components/Field";
 import { LoadingView, Screen } from "../components/Screen";
 import { MPL_CORE_ID } from "../config";
 import { describeError } from "../lib/errors";
+import { fetchAssetValuation, type DealAnalysis } from "../lib/intelligence";
 import {
   formatDateTime,
   formatSol,
@@ -35,19 +36,20 @@ export function ListAssetScreen() {
   const route = useRoute<RouteProp<RootStackParamList, "ListAsset">>();
   const { program, publicKey } = useAppWallet();
 
+  const { asset, kind, name, suggestedPriceSol } = route.params;
+
   const [ticket, setTicket] = useState<TicketAccount | null>(null);
   const [collection, setCollection] = useState<string | null>(null);
   const [config, setConfig] = useState<MarketplaceConfigAccount | null>(null);
+  const [valuation, setValuation] = useState<DealAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [price, setPrice] = useState("");
+  const [price, setPrice] = useState(suggestedPriceSol ?? "");
   const [days, setDays] = useState("7");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: BannerKind; text: string } | null>(
     null
   );
-
-  const { asset, kind, name } = route.params;
 
   useEffect(() => {
     let active = true;
@@ -69,6 +71,12 @@ export function ListAssetScreen() {
           );
           if (active) setCollection(collectionAddress?.toBase58() ?? null);
         }
+        const val = await fetchAssetValuation({
+          assetAddress: asset,
+          name,
+          kind,
+        });
+        if (active && val) setValuation(val);
       } catch (cause) {
         if (active) setMessage({ kind: "error", text: describeError(cause) });
       } finally {
@@ -229,6 +237,44 @@ export function ListAssetScreen() {
         </View>
       ) : null}
 
+      {valuation ? (
+        <View style={styles.smartCard}>
+          <Text style={styles.cardTitle}>
+            Smart Pricing (Fair: ${valuation.fairValueUsd.toFixed(0)} ·{" "}
+            {valuation.fairValueSol.toFixed(3)} SOL)
+          </Text>
+          <View style={styles.presetRow}>
+            <Pressable
+              onPress={() => setPrice(valuation.quickSellSol.toFixed(4))}
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetLabel}>Quick Sell (-5%)</Text>
+              <Text style={styles.presetPrice}>
+                {valuation.quickSellSol.toFixed(3)} SOL
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setPrice(valuation.fairValueSol.toFixed(4))}
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetLabel}>Fair Value</Text>
+              <Text style={styles.presetPrice}>
+                {valuation.fairValueSol.toFixed(3)} SOL
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setPrice(valuation.premiumSol.toFixed(4))}
+              style={styles.presetChip}
+            >
+              <Text style={styles.presetLabel}>Premium (+10%)</Text>
+              <Text style={styles.presetPrice}>
+                {valuation.premiumSol.toFixed(3)} SOL
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       <Field
         label="Price (SOL)"
         value={price}
@@ -365,5 +411,38 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     color: colors.faint,
+  },
+  smartCard: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: "rgba(245, 196, 81, 0.35)",
+  },
+  presetRow: {
+    flexDirection: "row",
+    gap: spacing.xs,
+  },
+  presetChip: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+    gap: 2,
+  },
+  presetLabel: {
+    ...typography.small,
+    fontSize: 10,
+    color: colors.muted,
+  },
+  presetPrice: {
+    ...typography.small,
+    color: colors.accent,
+    fontWeight: "700",
   },
 });

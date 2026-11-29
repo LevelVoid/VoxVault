@@ -3,13 +3,14 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { colors, radius, spacing, typography } from "../theme";
 
-type Tone = "ticket" | "collectible" | "success" | "warning" | "muted";
+type Tone = "ticket" | "collectible" | "success" | "warning" | "danger" | "muted";
 
 const tones: Record<Tone, { background: string; text: string }> = {
   ticket: { background: colors.accentSoft, text: colors.accent },
   collectible: { background: "rgba(129, 140, 248, 0.14)", text: "#a5b4fc" },
   success: { background: colors.successSoft, text: colors.success },
   warning: { background: colors.warningSoft, text: colors.warning },
+  danger: { background: colors.dangerSoft, text: colors.danger },
   muted: { background: colors.surfaceRaised, text: colors.muted },
 };
 
