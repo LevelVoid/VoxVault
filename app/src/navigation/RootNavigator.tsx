@@ -6,8 +6,9 @@ import {
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import React from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { Icon, type IconName } from "../components/Icon";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { AssetDetailScreen } from "../screens/AssetDetailScreen";
 import { ListAssetScreen } from "../screens/ListAssetScreen";
@@ -15,7 +16,7 @@ import { MarketplaceScreen } from "../screens/MarketplaceScreen";
 import { PortfolioScreen } from "../screens/PortfolioScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { VoiceDeskScreen } from "../screens/VoiceDeskScreen";
-import { colors, typography } from "../theme";
+import { colors, radius, typography } from "../theme";
 import type { RootStackParamList, TabParamList } from "./types";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -27,19 +28,19 @@ const navigationTheme: Theme = {
     ...DarkTheme.colors,
     primary: colors.accent,
     background: colors.background,
-    card: colors.background,
+    card: colors.surface,
     text: colors.text,
     border: colors.border,
     notification: colors.accent,
   },
 };
 
-const tabGlyphs: Record<keyof TabParamList, string> = {
-  VoiceDesk: "◉",
-  Marketplace: "◇",
-  Portfolio: "◎",
-  Activity: "≋",
-  Settings: "⚙",
+const tabIcons: Record<keyof TabParamList, IconName> = {
+  VoiceDesk: "mic",
+  Marketplace: "flame",
+  Portfolio: "vault",
+  Activity: "activity",
+  Settings: "settings",
 };
 
 function Tabs() {
@@ -52,24 +53,43 @@ function Tabs() {
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.faint,
         tabBarLabelStyle: styles.tabLabel,
-        tabBarIcon: ({ color }) => (
-          <Text style={[styles.tabGlyph, { color }]}>{tabGlyphs[route.name]}</Text>
+        tabBarIcon: ({ color, focused }) => (
+          <View style={[styles.iconWrap, focused && styles.iconWrapActive]}>
+            <Icon
+              name={tabIcons[route.name]}
+              size={20}
+              color={color}
+              strokeWidth={focused ? 2.3 : 1.8}
+            />
+          </View>
         ),
       })}
     >
       <Tab.Screen
         name="VoiceDesk"
         component={VoiceDeskScreen}
-        options={{ tabBarLabel: "Deal Desk" }}
+        options={{ tabBarLabel: "Desk" }}
       />
       <Tab.Screen
         name="Marketplace"
         component={MarketplaceScreen}
         options={{ tabBarLabel: "Market" }}
       />
-      <Tab.Screen name="Portfolio" component={PortfolioScreen} />
-      <Tab.Screen name="Activity" component={ActivityScreen} />
-      <Tab.Screen name="Settings" component={SettingsScreen} />
+      <Tab.Screen
+        name="Portfolio"
+        component={PortfolioScreen}
+        options={{ tabBarLabel: "Vault" }}
+      />
+      <Tab.Screen
+        name="Activity"
+        component={ActivityScreen}
+        options={{ tabBarLabel: "Activity" }}
+      />
+      <Tab.Screen
+        name="Settings"
+        component={SettingsScreen}
+        options={{ tabBarLabel: "Settings" }}
+      />
     </Tab.Navigator>
   );
 }
@@ -94,12 +114,12 @@ export function RootNavigator() {
         <Stack.Screen
           name="AssetDetail"
           component={AssetDetailScreen}
-          options={{ title: "Asset" }}
+          options={{ title: "Collectible" }}
         />
         <Stack.Screen
           name="ListAsset"
           component={ListAssetScreen}
-          options={{ title: "List asset", presentation: "modal" }}
+          options={{ title: "List Asset", presentation: "modal" }}
         />
       </Stack.Navigator>
     </NavigationContainer>
@@ -113,18 +133,23 @@ const styles = StyleSheet.create({
   tabBar: {
     backgroundColor: colors.surface,
     borderTopColor: colors.border,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    height: 62,
-    paddingTop: 6,
-    paddingBottom: 8,
+    borderTopWidth: 1,
+    height: 68,
+    paddingTop: 8,
+    paddingBottom: 10,
   },
   tabLabel: {
     ...typography.small,
     fontSize: 10,
     fontWeight: "700",
+    marginTop: 2,
   },
-  tabGlyph: {
-    fontSize: 19,
-    fontWeight: "700",
+  iconWrap: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  iconWrapActive: {
+    backgroundColor: colors.accentSoft,
   },
 });
