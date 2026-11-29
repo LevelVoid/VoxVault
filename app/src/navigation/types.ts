@@ -12,10 +12,12 @@ export type RootStackParamList = {
     asset: string;
     kind: AssetKind;
     name: string;
+    suggestedPriceSol?: string;
   };
 };
 
 export type TabParamList = {
+  VoiceDesk: undefined;
   Marketplace: undefined;
   Portfolio: undefined;
   Activity: undefined;

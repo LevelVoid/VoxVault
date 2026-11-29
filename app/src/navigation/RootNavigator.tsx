@@ -14,6 +14,7 @@ import { ListAssetScreen } from "../screens/ListAssetScreen";
 import { MarketplaceScreen } from "../screens/MarketplaceScreen";
 import { PortfolioScreen } from "../screens/PortfolioScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
+import { VoiceDeskScreen } from "../screens/VoiceDeskScreen";
 import { colors, typography } from "../theme";
 import type { RootStackParamList, TabParamList } from "./types";
 
@@ -34,6 +35,7 @@ const navigationTheme: Theme = {
 };
 
 const tabGlyphs: Record<keyof TabParamList, string> = {
+  VoiceDesk: "◉",
   Marketplace: "◇",
   Portfolio: "◎",
   Activity: "≋",
@@ -55,7 +57,16 @@ function Tabs() {
         ),
       })}
     >
-      <Tab.Screen name="Marketplace" component={MarketplaceScreen} />
+      <Tab.Screen
+        name="VoiceDesk"
+        component={VoiceDeskScreen}
+        options={{ tabBarLabel: "Deal Desk" }}
+      />
+      <Tab.Screen
+        name="Marketplace"
+        component={MarketplaceScreen}
+        options={{ tabBarLabel: "Market" }}
+      />
       <Tab.Screen name="Portfolio" component={PortfolioScreen} />
       <Tab.Screen name="Activity" component={ActivityScreen} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
