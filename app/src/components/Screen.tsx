@@ -77,7 +77,8 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxl,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xxl + 16,
   },
   loading: {
     paddingVertical: spacing.xxl,
