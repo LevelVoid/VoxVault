@@ -2,7 +2,8 @@
 target/
 .anchor/
 test-ledger/
-
+.agents*
+.kiro*
 # Node
 node_modules/
 npm-debug.log*
