@@ -1,5 +1,8 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
+import type { CompositeNavigationProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Linking,
@@ -13,12 +16,16 @@ import {
 import { Badge } from "../components/Badge";
 import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
+import { Icon } from "../components/Icon";
 import { Screen } from "../components/Screen";
+import { SectionHeader } from "../components/SectionHeader";
 import { WalletButton } from "../components/WalletButton";
 import { ELEVENLABS_AGENT_ID } from "../config";
 import {
+  fetchMarketCatalog,
   fetchServerHealth,
   sendVoiceTurn,
+  type CatalogEntry,
   type HealthStatus,
   type MarketComp,
   type RecommendedAction,
@@ -36,9 +43,14 @@ import {
   stopVoiceAudio,
   type ActiveRecording,
 } from "../lib/voiceAudio";
-import type { RootStackParamList } from "../navigation/types";
-import { colors, radius, shadows, spacing, typography } from "../theme";
+import type { RootStackParamList, TabParamList } from "../navigation/types";
+import { colors, gradients, radius, shadows, spacing, typography } from "../theme";
 import { useAppWallet } from "../wallet/context";
+
+type NavProp = CompositeNavigationProp<
+  BottomTabNavigationProp<TabParamList, "VoiceDesk">,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
 type ChatTurn = {
   id: string;
@@ -53,18 +65,18 @@ type ChatTurn = {
 };
 
 const QUICK_PROMPTS = [
-  "What's the best deal below market right now?",
-  "Check live comps for Charizard VMAX",
-  "Alert me on 15% dips for Lionel Messi Prizm",
-  "Check price of Pikachu Van Gogh PSA 9",
+  { label: "Best deals below market", prompt: "What's the best deal below market right now?" },
+  { label: "Charizard VMAX comps", prompt: "Check live comps for Charizard VMAX" },
+  { label: "Alert 15% Messi dip", prompt: "Alert me on 15% dips for Lionel Messi Prizm" },
+  { label: "Pikachu Van Gogh price", prompt: "Check price of Pikachu Van Gogh PSA 9" },
 ];
 
 export function VoiceDeskScreen() {
-  const navigation =
-    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const navigation = useNavigation<NavProp>();
   const { program, publicKey } = useAppWallet();
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [spotlight, setSpotlight] = useState<CatalogEntry[]>([]);
   const [listings, setListings] = useState<AssetSummary[]>([]);
   const [owned, setOwned] = useState<AssetSummary[]>([]);
   const [input, setInput] = useState("");
@@ -78,16 +90,20 @@ export function VoiceDeskScreen() {
       id: "welcome",
       role: "agent",
       text:
-        "Welcome to VoxVault. I track live off-chain collectible prices with Firecrawl and compare them to Solana listings in real time. Ask me for underpriced deals, live comps, dip alerts, or fair-value listings.",
+        "Welcome to VoxVault. Tap the mic or pick a quick command — I'll scan live Firecrawl sold comps, score graded collectibles against market value, and prep 1-tap Solana trades.",
     },
   ]);
 
   const loadContext = useCallback(async () => {
-    const [h, activeRecords] = await Promise.all([
+    const [h, catalogRes, activeRecords] = await Promise.all([
       fetchServerHealth(),
+      fetchMarketCatalog(false).catch(() => null),
       fetchActiveListings(program).catch(() => []),
     ]);
     setHealth(h);
+    if (catalogRes?.items) {
+      setSpotlight(catalogRes.items.slice(0, 2));
+    }
 
     const resolved = await Promise.all(
       activeRecords.map((r) =>
@@ -173,7 +189,7 @@ export function VoiceDeskScreen() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not reach AssetX Deal Desk server. Start it with: npm --prefix server run dev"
+            : "Could not reach VoxVault server. Start it with: npm --prefix server run dev"
         );
       } finally {
         setBusy(false);
@@ -201,7 +217,7 @@ export function VoiceDeskScreen() {
       const rec = await startMicRecording();
       if (!rec) {
         setError(
-          "Mic capture is available on Web browsers; on mobile dev builds, tap a voice prompt below or open the ElevenLabs Live Agent."
+          "Direct browser mic is active on Web; on Android, tap any quick voice command below or type a query."
         );
         return;
       }
@@ -238,208 +254,306 @@ export function VoiceDeskScreen() {
 
   return (
     <Screen contentStyle={styles.content}>
-      <View style={styles.hero}>
-        <View style={styles.heroTop}>
-          <View style={styles.heroText}>
-            <Text style={styles.eyebrow}>VOICE-FIRST COLLECTIBLES DESK</Text>
-            <Text style={styles.title}>VoxVault</Text>
+      {/* Brand Header */}
+      <View style={styles.brandBar}>
+        <View style={styles.brandLeft}>
+          <LinearGradient
+            colors={gradients.goldAction}
+            style={styles.logoMark}
+          >
+            <Icon name="sparkles" size={18} color={colors.accentText} strokeWidth={2.4} />
+          </LinearGradient>
+          <View>
+            <Text style={styles.brandTitle}>VoxVault</Text>
+            <Text style={styles.brandSub}>TCG & Sports Collectibles Desk</Text>
           </View>
-          <WalletButton />
         </View>
-
-        <View style={styles.statusRow}>
-          <Badge
-            label={health?.integrations.elevenlabs ? "ELEVENLABS LIVE" : "ELEVENLABS READY"}
-            tone={health?.integrations.elevenlabs ? "success" : "muted"}
-          />
-          <Badge
-            label={health?.integrations.firecrawl ? "FIRECRAWL LIVE" : "FIRECRAWL CACHE"}
-            tone={health?.integrations.firecrawl ? "collectible" : "muted"}
-          />
-          <Badge
-            label={health?.integrations.supabase ? "SUPABASE SYNC" : "LOCAL STORE"}
-            tone={health?.integrations.supabase ? "ticket" : "muted"}
-          />
-        </View>
+        <WalletButton />
       </View>
 
-      {/* Voice Orb Card */}
-      <View style={styles.orbCard}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void onMicPress()}
-          disabled={busy}
-          style={({ pressed }) => [
-            styles.orbButton,
-            recording && styles.orbRecording,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.orbGlyph}>{recording ? "■" : "◉"}</Text>
-          <Text style={styles.orbLabel}>
-            {recording
-              ? "Listening… Tap to send"
-              : busy
-                ? "Analyzing comps & speaking…"
-                : "Tap to speak to Deal Desk"}
-          </Text>
-        </Pressable>
+      {/* Engine Status Strip */}
+      <View style={styles.statusStrip}>
+        <Badge
+          label={health?.integrations.elevenlabs ? "ELEVENLABS LIVE" : "ELEVENLABS"}
+          tone={health?.integrations.elevenlabs ? "success" : "muted"}
+        />
+        <Badge
+          label={health?.integrations.firecrawl ? "FIRECRAWL LIVE" : "FIRECRAWL"}
+          tone={health?.integrations.firecrawl ? "cyan" : "muted"}
+        />
+        <Badge
+          label={health?.integrations.supabase ? "SUPABASE SYNC" : "SUPABASE"}
+          tone={health?.integrations.supabase ? "collectible" : "muted"}
+        />
+      </View>
 
-        {ELEVENLABS_AGENT_ID ? (
+      {/* Section 1: Voice Deal Desk Hero */}
+      <View style={styles.section}>
+        <SectionHeader
+          icon="mic"
+          iconColor={colors.violet}
+          title="Voice Deal Desk"
+          subtitle="Speak naturally to find deals, check comps, or price cards"
+        />
+
+        <LinearGradient colors={gradients.heroCard} style={styles.heroCard}>
           <Pressable
-            onPress={() =>
-              void Linking.openURL(
-                `https://elevenlabs.io/app/talk-to?agent_id=${ELEVENLABS_AGENT_ID}`
-              )
-            }
-            style={styles.liveAgentLink}
+            accessibilityRole="button"
+            onPress={() => void onMicPress()}
+            disabled={busy}
+            style={({ pressed }) => [styles.orbPress, pressed && styles.pressed]}
           >
-            <Text style={styles.liveAgentText}>
-              Open Full-Duplex ElevenLabs Voice Agent ↗
-            </Text>
+            <LinearGradient
+              colors={recording ? gradients.voiceOrbActive : gradients.voiceOrb}
+              style={styles.orbCircle}
+            >
+              <Icon
+                name={recording ? "stop" : "mic"}
+                size={28}
+                color="#FFFFFF"
+                strokeWidth={2.2}
+              />
+            </LinearGradient>
+            <View style={styles.orbCopy}>
+              <Text style={styles.orbTitle}>
+                {recording
+                  ? "Listening… Tap to send"
+                  : busy
+                    ? "Scanning comps & speaking…"
+                    : "Tap to Speak"}
+              </Text>
+              <Text style={styles.orbHint}>
+                Powered by ElevenLabs Voice + Firecrawl Market Comps
+              </Text>
+            </View>
           </Pressable>
-        ) : null}
 
-        <View style={styles.promptWrap}>
-          {QUICK_PROMPTS.map((prompt) => (
+          {ELEVENLABS_AGENT_ID ? (
             <Pressable
-              key={prompt}
-              disabled={busy}
-              onPress={() => void submitTurn({ transcript: prompt })}
-              style={({ pressed }) => [
-                styles.promptChip,
-                pressed && styles.pressed,
+              onPress={() =>
+                void Linking.openURL(
+                  `https://elevenlabs.io/app/talk-to?agent_id=${ELEVENLABS_AGENT_ID}`
+                )
+              }
+              style={styles.liveAgentBtn}
+            >
+              <Icon name="zap" size={14} color={colors.accent} />
+              <Text style={styles.liveAgentText}>Launch Live ElevenLabs Agent</Text>
+              <Icon name="external" size={13} color={colors.accent} />
+            </Pressable>
+          ) : null}
+
+          <View style={styles.quickGrid}>
+            {QUICK_PROMPTS.map((item) => (
+              <Pressable
+                key={item.label}
+                disabled={busy}
+                onPress={() => void submitTurn({ transcript: item.prompt })}
+                style={({ pressed }) => [
+                  styles.quickChip,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Icon name="sparkles" size={12} color={colors.accent} />
+                <Text style={styles.quickChipText} numberOfLines={1}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </LinearGradient>
+      </View>
+
+      {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
+
+      {/* Section 2: Live Deal Spotlight */}
+      {spotlight.length > 0 ? (
+        <View style={styles.section}>
+          <SectionHeader
+            icon="flame"
+            iconColor={colors.success}
+            title="Live Deal Spotlight"
+            subtitle="Graded cards trading below Firecrawl fair value"
+            actionLabel="All Market"
+            onAction={() => navigation.navigate("Marketplace")}
+          />
+
+          <View style={styles.spotlightList}>
+            {spotlight.map(({ asset, askSol, analysis }) => (
+              <Pressable
+                key={asset.assetAddress}
+                onPress={() => navigation.navigate("Marketplace")}
+                style={styles.spotlightCard}
+              >
+                <View style={styles.spotlightTop}>
+                  <Badge label={asset.category.toUpperCase()} tone="collectible" />
+                  {analysis.discountPct != null ? (
+                    <Badge
+                      label={
+                        analysis.discountPct >= 7
+                          ? `${analysis.discountPct}% BELOW MKT`
+                          : analysis.discountPct <= -7
+                            ? `${Math.abs(analysis.discountPct)}% ABOVE`
+                            : "FAIR VALUE"
+                      }
+                      tone={
+                        analysis.verdict === "UNDERPRICED"
+                          ? "success"
+                          : analysis.verdict === "OVERPRICED"
+                            ? "danger"
+                            : "muted"
+                      }
+                    />
+                  ) : null}
+                </View>
+
+                <Text style={styles.spotlightName} numberOfLines={1}>
+                  {asset.name}
+                </Text>
+
+                <View style={styles.spotlightPrices}>
+                  <Text style={styles.spotlightAsk}>
+                    {askSol != null ? `${askSol.toFixed(2)} SOL` : "—"}
+                  </Text>
+                  <Text style={styles.spotlightFair}>
+                    Fair ${analysis.fairValueUsd.toFixed(0)} · {analysis.compsCount} comps
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {/* Section 3: Conversation & Trade Cards */}
+      <View style={styles.section}>
+        <SectionHeader
+          icon="volume"
+          iconColor={colors.cyan}
+          title="Desk Conversation"
+          subtitle="Voice replies paired with verified comps & signing cards"
+        />
+
+        <View style={styles.feed}>
+          {turns.map((turn) => (
+            <View
+              key={turn.id}
+              style={[
+                styles.bubble,
+                turn.role === "user" ? styles.userBubble : styles.agentBubble,
               ]}
             >
-              <Text style={styles.promptChipText}>{prompt}</Text>
-            </Pressable>
+              <View style={styles.bubbleHeader}>
+                <Text style={styles.bubbleRole}>
+                  {turn.role === "user" ? "YOU" : "VOXVAULT DESK"}
+                </Text>
+                {turn.audioBase64 ? (
+                  <Pressable
+                    onPress={() =>
+                      void playVoiceAudio(turn.audioBase64, turn.audioMimeType)
+                    }
+                    style={styles.replayBtn}
+                  >
+                    <Icon name="volume" size={13} color={colors.accent} />
+                    <Text style={styles.replayText}>Replay</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <Text style={styles.bubbleText}>{turn.text}</Text>
+
+              {turn.deals && turn.deals.length > 0 ? (
+                <View style={styles.dealsBox}>
+                  {turn.deals.map((deal) => (
+                    <Pressable
+                      key={deal.assetAddress}
+                      onPress={() => navigation.navigate("Marketplace")}
+                      style={styles.dealRow}
+                    >
+                      <View style={styles.dealLeft}>
+                        <Text style={styles.dealName} numberOfLines={1}>
+                          {deal.name}
+                        </Text>
+                        <Text style={styles.dealSub}>
+                          Fair ${deal.fairValueUsd.toFixed(0)} ({deal.fairValueSol.toFixed(3)} SOL)
+                        </Text>
+                      </View>
+                      <View style={styles.dealRight}>
+                        {deal.askSol != null ? (
+                          <Text style={styles.dealAsk}>
+                            {deal.askSol.toFixed(2)} SOL
+                          </Text>
+                        ) : null}
+                        {deal.discountPct != null ? (
+                          <Badge
+                            label={
+                              deal.discountPct >= 0
+                                ? `${deal.discountPct}% BELOW`
+                                : `${Math.abs(deal.discountPct)}% ABOVE`
+                            }
+                            tone={
+                              deal.verdict === "UNDERPRICED"
+                                ? "success"
+                                : deal.verdict === "OVERPRICED"
+                                  ? "danger"
+                                  : "muted"
+                            }
+                          />
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+
+              {turn.comps && turn.comps.length > 0 ? (
+                <View style={styles.compsBox}>
+                  <Text style={styles.compsTitle}>VERIFIED MARKET COMPS</Text>
+                  {turn.comps.slice(0, 3).map((comp, idx) => (
+                    <Pressable
+                      key={`${comp.url}-${idx}`}
+                      onPress={() => void Linking.openURL(comp.url)}
+                      style={styles.compRow}
+                    >
+                      <Text style={styles.compLabel} numberOfLines={1}>
+                        {comp.source} · {comp.title}
+                      </Text>
+                      <View style={styles.compRight}>
+                        <Text style={styles.compPrice}>${comp.priceUsd.toFixed(0)}</Text>
+                        <Icon name="external" size={12} color={colors.accent} />
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+
+              {turn.recommendedAction ? (
+                <View style={styles.actionWrap}>
+                  <Button
+                    title={
+                      turn.recommendedAction.type === "buy"
+                        ? `Review & Sign Buy (${turn.recommendedAction.askSol?.toFixed(2) ?? ""} SOL)`
+                        : turn.recommendedAction.type === "list"
+                          ? `Open Pre-Filled Listing (${turn.recommendedAction.suggestedPriceSol.toFixed(3)} SOL)`
+                          : `Inspect ${turn.recommendedAction.assetName}`
+                    }
+                    onPress={() =>
+                      executeRecommendedAction(turn.recommendedAction!)
+                    }
+                  />
+                </View>
+              ) : null}
+            </View>
           ))}
         </View>
       </View>
 
-      {error ? <Banner kind="error" message={error} /> : null}
-
-      {/* Multi-turn Conversation + Synced Visual Trade Cards */}
-      <View style={styles.feed}>
-        {turns.map((turn) => (
-          <View
-            key={turn.id}
-            style={[
-              styles.bubble,
-              turn.role === "user" ? styles.userBubble : styles.agentBubble,
-            ]}
-          >
-            <View style={styles.bubbleHeader}>
-              <Text style={styles.bubbleRole}>
-                {turn.role === "user" ? "YOU" : "VOXVAULT DESK"}
-              </Text>
-              {turn.audioBase64 ? (
-                <Pressable
-                  onPress={() =>
-                    void playVoiceAudio(turn.audioBase64, turn.audioMimeType)
-                  }
-                >
-                  <Text style={styles.replayText}>▶ Replay Voice</Text>
-                </Pressable>
-              ) : null}
-            </View>
-
-            <Text style={styles.bubbleText}>{turn.text}</Text>
-
-            {turn.deals && turn.deals.length > 0 ? (
-              <View style={styles.dealsBox}>
-                {turn.deals.map((deal) => (
-                  <Pressable
-                    key={deal.assetAddress}
-                    onPress={() =>
-                      navigation.navigate("AssetDetail", {
-                        asset: deal.assetAddress,
-                        kind: deal.kind,
-                      })
-                    }
-                    style={styles.dealRow}
-                  >
-                    <View style={styles.dealLeft}>
-                      <Text style={styles.dealName} numberOfLines={1}>
-                        {deal.name}
-                      </Text>
-                      <Text style={styles.dealSub}>
-                        Fair: ${deal.fairValueUsd.toFixed(0)} ({deal.fairValueSol.toFixed(3)} SOL) ·{" "}
-                        {deal.compsCount} comps
-                      </Text>
-                    </View>
-                    <View style={styles.dealRight}>
-                      {deal.askSol != null ? (
-                        <Text style={styles.dealAsk}>
-                          {deal.askSol.toFixed(2)} SOL
-                        </Text>
-                      ) : null}
-                      {deal.discountPct != null ? (
-                        <Badge
-                          label={
-                            deal.discountPct >= 0
-                              ? `${deal.discountPct}% BELOW`
-                              : `${Math.abs(deal.discountPct)}% ABOVE`
-                          }
-                          tone={
-                            deal.verdict === "UNDERPRICED"
-                              ? "success"
-                              : deal.verdict === "OVERPRICED"
-                                ? "danger"
-                                : "muted"
-                          }
-                        />
-                      ) : null}
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-
-            {turn.comps && turn.comps.length > 0 ? (
-              <View style={styles.compsBox}>
-                <Text style={styles.compsTitle}>LIVE MARKET COMPS</Text>
-                {turn.comps.slice(0, 3).map((comp, idx) => (
-                  <Pressable
-                    key={`${comp.url}-${idx}`}
-                    onPress={() => void Linking.openURL(comp.url)}
-                    style={styles.compRow}
-                  >
-                    <Text style={styles.compLabel} numberOfLines={1}>
-                      {comp.source} · {comp.title}
-                    </Text>
-                    <Text style={styles.compPrice}>${comp.priceUsd.toFixed(0)} ↗</Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-
-            {turn.recommendedAction ? (
-              <View style={styles.actionWrap}>
-                <Button
-                  title={
-                    turn.recommendedAction.type === "buy"
-                      ? `Review & Sign Buy (${turn.recommendedAction.askSol?.toFixed(2) ?? ""} SOL)`
-                      : turn.recommendedAction.type === "list"
-                        ? `Open Pre-Filled Listing (${turn.recommendedAction.suggestedPriceSol.toFixed(3)} SOL)`
-                        : `Inspect ${turn.recommendedAction.assetName}`
-                  }
-                  onPress={() =>
-                    executeRecommendedAction(turn.recommendedAction!)
-                  }
-                />
-              </View>
-            ) : null}
-          </View>
-        ))}
-      </View>
-
-      {/* Text fallback input for quiet environments */}
+      {/* Ask by Text Composer */}
       <View style={styles.composer}>
         <TextInput
           value={input}
           onChangeText={setInput}
-          placeholder="Ask about deals, comps, or say 'list my card 5% below market'..."
+          placeholder="Ask about Charizard, Messi, deals, or dip alerts..."
           placeholderTextColor={colors.faint}
           style={styles.input}
           onSubmitEditing={handleSendText}
@@ -450,7 +564,7 @@ export function VoiceDeskScreen() {
           disabled={busy || !input.trim()}
           style={[styles.sendBtn, (busy || !input.trim()) && styles.disabled]}
         >
-          <Text style={styles.sendLabel}>Ask</Text>
+          <Icon name="send" size={18} color={colors.accentText} strokeWidth={2.3} />
         </Pressable>
       </View>
     </Screen>
@@ -459,91 +573,147 @@ export function VoiceDeskScreen() {
 
 const styles = StyleSheet.create({
   content: {
-    gap: spacing.md,
+    gap: spacing.lg,
   },
-  hero: {
-    gap: spacing.sm,
-  },
-  heroTop: {
+  brandBar: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: spacing.md,
   },
-  heroText: {
+  brandLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm + 2,
     flex: 1,
-    gap: 2,
   },
-  eyebrow: {
-    ...typography.label,
-    color: colors.accent,
+  logoMark: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  title: {
-    ...typography.display,
+  brandTitle: {
+    ...typography.title,
     color: colors.text,
   },
-  statusRow: {
+  brandSub: {
+    ...typography.small,
+    color: colors.muted,
+    fontSize: 11,
+  },
+  statusStrip: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
   },
-  orbCard: {
+  section: {
+    gap: spacing.md,
+  },
+  heroCard: {
     padding: spacing.lg,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "rgba(139, 92, 246, 0.35)",
     gap: spacing.md,
     ...shadows.card,
   },
-  orbButton: {
+  orbPress: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  orbCircle: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.glow,
+  },
+  orbCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  orbTitle: {
+    ...typography.heading,
+    fontSize: 17,
+    color: colors.text,
+  },
+  orbHint: {
+    ...typography.small,
+    color: colors.muted,
+  },
+  liveAgentBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radius.pill,
+    gap: 6,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
     backgroundColor: colors.accentSoft,
-    borderWidth: 1.5,
-    borderColor: colors.accent,
-  },
-  orbRecording: {
-    backgroundColor: colors.dangerSoft,
-    borderColor: colors.danger,
-  },
-  orbGlyph: {
-    fontSize: 20,
-    color: colors.accent,
-    fontWeight: "800",
-  },
-  orbLabel: {
-    ...typography.heading,
-    fontSize: 15,
-    color: colors.text,
-  },
-  liveAgentLink: {
-    alignSelf: "center",
+    borderWidth: 1,
+    borderColor: "rgba(255, 203, 50, 0.35)",
   },
   liveAgentText: {
     ...typography.small,
     color: colors.accent,
     fontWeight: "700",
   },
-  promptWrap: {
+  quickGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
   },
-  promptChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
+  quickChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: 8,
     borderRadius: radius.pill,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: "rgba(255, 255, 255, 0.06)",
     borderWidth: 1,
     borderColor: colors.border,
   },
-  promptChipText: {
+  quickChipText: {
+    ...typography.small,
+    color: colors.text,
+    fontWeight: "600",
+  },
+  spotlightList: {
+    gap: spacing.sm + 2,
+  },
+  spotlightCard: {
+    padding: spacing.md + 2,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: "rgba(34, 197, 94, 0.3)",
+    gap: spacing.sm,
+    ...shadows.card,
+  },
+  spotlightTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  spotlightName: {
+    ...typography.heading,
+    color: colors.text,
+  },
+  spotlightPrices: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+  },
+  spotlightAsk: {
+    ...typography.heading,
+    color: colors.accent,
+  },
+  spotlightFair: {
     ...typography.small,
     color: colors.muted,
   },
@@ -551,19 +721,19 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   bubble: {
-    padding: spacing.md,
+    padding: spacing.md + 2,
     borderRadius: radius.lg,
     borderWidth: 1,
     gap: spacing.sm,
   },
   userBubble: {
     backgroundColor: colors.surfaceRaised,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     marginLeft: spacing.lg,
   },
   agentBubble: {
     backgroundColor: colors.surface,
-    borderColor: colors.accent,
+    borderColor: "rgba(34, 211, 238, 0.35)",
   },
   bubbleHeader: {
     flexDirection: "row",
@@ -573,7 +743,12 @@ const styles = StyleSheet.create({
   bubbleRole: {
     ...typography.label,
     fontSize: 10,
-    color: colors.accent,
+    color: colors.cyan,
+  },
+  replayBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   replayText: {
     ...typography.small,
@@ -583,17 +758,17 @@ const styles = StyleSheet.create({
   bubbleText: {
     ...typography.body,
     color: colors.text,
-    lineHeight: 22,
+    lineHeight: 21,
   },
   dealsBox: {
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
     marginTop: spacing.xs,
   },
   dealRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    padding: spacing.sm,
+    padding: spacing.sm + 2,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
@@ -636,12 +811,18 @@ const styles = StyleSheet.create({
   compRow: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "center",
     gap: spacing.sm,
   },
   compLabel: {
     ...typography.small,
     color: colors.muted,
     flex: 1,
+  },
+  compRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   compPrice: {
     ...typography.small,
@@ -658,32 +839,27 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     color: colors.text,
     ...typography.body,
   },
   sendBtn: {
-    minHeight: 44,
-    paddingHorizontal: spacing.lg,
+    width: 48,
+    height: 48,
     borderRadius: radius.md,
     backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
   },
-  sendLabel: {
-    ...typography.body,
-    fontWeight: "700",
-    color: colors.accentText,
-  },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.85,
   },
   disabled: {
-    opacity: 0.45,
+    opacity: 0.4,
   },
 });

@@ -7,7 +7,9 @@ import { AssetCard } from "../components/AssetCard";
 import { Badge } from "../components/Badge";
 import { Banner } from "../components/Banner";
 import { EmptyState } from "../components/EmptyState";
+import { Icon } from "../components/Icon";
 import { LoadingView, Screen } from "../components/Screen";
+import { SectionHeader } from "../components/SectionHeader";
 import { WalletButton } from "../components/WalletButton";
 import { describeError } from "../lib/errors";
 import {
@@ -116,6 +118,128 @@ export function MarketplaceScreen() {
     [catalog, filter]
   );
 
+  const hotDeals = useMemo(
+    () =>
+      visibleCatalog.filter((entry) => entry.analysis.verdict === "UNDERPRICED"),
+    [visibleCatalog]
+  );
+
+  const otherCards = useMemo(
+    () =>
+      visibleCatalog.filter((entry) => entry.analysis.verdict !== "UNDERPRICED"),
+    [visibleCatalog]
+  );
+
+  const renderCard = ({ asset, askSol, analysis }: CatalogEntry, highlight = false) => {
+    const expanded = expandedId === asset.assetAddress;
+    const isUnderpriced = analysis.verdict === "UNDERPRICED";
+    const isOverpriced = analysis.verdict === "OVERPRICED";
+
+    return (
+      <Pressable
+        key={asset.assetAddress}
+        onPress={() => setExpandedId(expanded ? null : asset.assetAddress)}
+        style={[styles.dealCard, highlight && styles.dealCardHot]}
+      >
+        <View style={styles.cardTop}>
+          <View style={styles.badgeGroup}>
+            <Badge
+              label={asset.category.toUpperCase()}
+              tone={asset.category === "Pokémon TCG" ? "gold" : "collectible"}
+            />
+            {analysis.discountPct != null ? (
+              <Badge
+                label={
+                  analysis.discountPct >= 7
+                    ? `${analysis.discountPct}% BELOW MKT`
+                    : analysis.discountPct <= -7
+                      ? `${Math.abs(analysis.discountPct)}% ABOVE MKT`
+                      : "FAIR VALUE"
+                }
+                tone={
+                  isUnderpriced ? "success" : isOverpriced ? "danger" : "muted"
+                }
+              />
+            ) : null}
+          </View>
+          <Text style={styles.sourceTag}>
+            {analysis.sourceEngine === "firecrawl" ? "FIRECRAWL" : "CACHED"}
+          </Text>
+        </View>
+
+        <Text style={styles.cardName}>{asset.name}</Text>
+
+        <View style={styles.priceRow}>
+          <View>
+            <Text style={styles.priceLabel}>ASK PRICE</Text>
+            <Text style={styles.askPrice}>
+              {askSol != null ? `${askSol.toFixed(2)} SOL` : "Unlisted"}
+            </Text>
+          </View>
+          <View style={styles.priceRight}>
+            <Text style={styles.priceLabel}>
+              FAIR VALUE ({analysis.compsCount} COMPS)
+            </Text>
+            <Text style={styles.fairPrice}>
+              ${analysis.fairValueUsd.toFixed(0)} ·{" "}
+              {analysis.fairValueSol.toFixed(3)} SOL
+            </Text>
+          </View>
+        </View>
+
+        {expanded ? (
+          <View style={styles.compsPanel}>
+            <Text style={styles.rangeText}>
+              Range: ${analysis.lowUsd.toFixed(0)} – ${analysis.highUsd.toFixed(0)} · SOL @ $
+              {analysis.solUsdRate.toFixed(0)}
+            </Text>
+            {analysis.comps.slice(0, 3).map((comp, idx) => (
+              <Pressable
+                key={`${comp.url}-${idx}`}
+                onPress={() => void Linking.openURL(comp.url)}
+                style={styles.compRow}
+              >
+                <Text style={styles.compSource} numberOfLines={1}>
+                  {comp.source} · {comp.title}
+                </Text>
+                <View style={styles.compRight}>
+                  <Text style={styles.compPrice}>${comp.priceUsd.toFixed(0)}</Text>
+                  <Icon name="external" size={12} color={colors.accent} />
+                </View>
+              </Pressable>
+            ))}
+            <View style={styles.cardActions}>
+              <Pressable
+                onPress={async () => {
+                  const ok = await saveWatchlistAlert({
+                    walletAddress: publicKey?.toBase58() ?? "guest-watcher",
+                    assetAddress: asset.assetAddress,
+                    assetName: asset.name,
+                    targetDiscountPct: 10,
+                  });
+                  if (ok) {
+                    setStatusBanner(
+                      `Dip alert saved to Supabase for ${asset.name}.`
+                    );
+                  }
+                }}
+                style={styles.actionBtn}
+              >
+                <Icon name="bell" size={14} color={colors.accent} />
+                <Text style={styles.actionBtnText}>Watch Dip Alert</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.tapRow}>
+            <Text style={styles.tapHint}>Inspect Firecrawl comps</Text>
+            <Icon name="chevronRight" size={14} color={colors.faint} />
+          </View>
+        )}
+      </Pressable>
+    );
+  };
+
   return (
     <Screen
       refreshing={refreshing}
@@ -125,15 +249,11 @@ export function MarketplaceScreen() {
       <View style={styles.hero}>
         <View style={styles.heroTop}>
           <View style={styles.heroText}>
-            <Text style={styles.eyebrow}>SOLANA DEVNET · LIVE COMPS</Text>
-            <Text style={styles.title}>VoxVault</Text>
+            <Text style={styles.eyebrow}>GRADED COLLECTIBLES MARKET</Text>
+            <Text style={styles.title}>Live Market</Text>
           </View>
           <WalletButton />
         </View>
-        <Text style={styles.subtitle}>
-          Graded collectibles tracked against real-world Firecrawl sold comps
-          and settled atomically on Solana Mobile.
-        </Text>
       </View>
 
       <View style={styles.filterRow}>
@@ -158,8 +278,9 @@ export function MarketplaceScreen() {
           onPress={() => void load(false, true)}
           style={[styles.chip, styles.scanChip]}
         >
+          <Icon name="refresh" size={13} color={colors.accent} />
           <Text style={[styles.chipText, styles.chipTextActive]}>
-            {scanningComps ? "Scanning…" : "↻ Scan Comps"}
+            {scanningComps ? "Scanning…" : "Scan Comps"}
           </Text>
         </Pressable>
       </View>
@@ -178,9 +299,50 @@ export function MarketplaceScreen() {
 
       {loading && catalog.length === 0 ? <LoadingView /> : null}
 
+      {!loading && visibleCatalog.length === 0 ? (
+        <EmptyState
+          glyph="◇"
+          title="No collectibles matched"
+          message="Start the VoxVault server (`npm --prefix server run dev`) and pull down to scan live comps."
+        />
+      ) : null}
+
+      {hotDeals.length > 0 ? (
+        <View style={styles.section}>
+          <SectionHeader
+            icon="flame"
+            iconColor={colors.success}
+            title="Hot Deals Below Market"
+            subtitle={`${hotDeals.length} graded cards trading at a discount`}
+          />
+          <View style={styles.list}>
+            {hotDeals.map((entry) => renderCard(entry, true))}
+          </View>
+        </View>
+      ) : null}
+
+      {otherCards.length > 0 ? (
+        <View style={styles.section}>
+          <SectionHeader
+            icon="trophy"
+            iconColor={colors.accent}
+            title="Tracked Graded Cards"
+            subtitle="Live Firecrawl fair-value benchmarks"
+          />
+          <View style={styles.list}>
+            {otherCards.map((entry) => renderCard(entry, false))}
+          </View>
+        </View>
+      ) : null}
+
       {onChainItems.length > 0 ? (
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>LIVE ON-CHAIN ESCROW</Text>
+          <SectionHeader
+            icon="vault"
+            iconColor={colors.cyan}
+            title="On-Chain Solana Escrow"
+            subtitle="Ready for atomic MWA settlement"
+          />
           <View style={styles.list}>
             {onChainItems.map((summary) => (
               <AssetCard
@@ -199,131 +361,6 @@ export function MarketplaceScreen() {
           </View>
         </View>
       ) : null}
-
-      {!loading && visibleCatalog.length === 0 ? (
-        <EmptyState
-          glyph="◇"
-          title="No collectibles matched"
-          message="Start the VoxVault server (`npm --prefix server run dev`) and pull down to scan live comps."
-        />
-      ) : (
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>
-            TRACKED COLLECTIBLES · {visibleCatalog.length} GRADED ASSETS
-          </Text>
-          <View style={styles.list}>
-            {visibleCatalog.map(({ asset, askSol, analysis }) => {
-              const expanded = expandedId === asset.assetAddress;
-              const isUnderpriced = analysis.verdict === "UNDERPRICED";
-              const isOverpriced = analysis.verdict === "OVERPRICED";
-
-              return (
-                <Pressable
-                  key={asset.assetAddress}
-                  onPress={() =>
-                    setExpandedId(expanded ? null : asset.assetAddress)
-                  }
-                  style={styles.dealCard}
-                >
-                  <View style={styles.cardTop}>
-                    <View style={styles.badgeGroup}>
-                      <Badge label={asset.category.toUpperCase()} tone="collectible" />
-                      {analysis.discountPct != null ? (
-                        <Badge
-                          label={
-                            analysis.discountPct >= 7
-                              ? `${analysis.discountPct}% BELOW MKT`
-                              : analysis.discountPct <= -7
-                                ? `${Math.abs(analysis.discountPct)}% ABOVE MKT`
-                                : "FAIR VALUE"
-                          }
-                          tone={
-                            isUnderpriced
-                              ? "success"
-                              : isOverpriced
-                                ? "danger"
-                                : "muted"
-                          }
-                        />
-                      ) : null}
-                    </View>
-                    <Text style={styles.sourceTag}>
-                      {analysis.sourceEngine === "firecrawl"
-                        ? "FIRECRAWL LIVE"
-                        : "CACHED COMPS"}
-                    </Text>
-                  </View>
-
-                  <Text style={styles.cardName}>{asset.name}</Text>
-
-                  <View style={styles.priceRow}>
-                    <View>
-                      <Text style={styles.priceLabel}>ASK PRICE</Text>
-                      <Text style={styles.askPrice}>
-                        {askSol != null ? `${askSol.toFixed(2)} SOL` : "Unlisted"}
-                      </Text>
-                    </View>
-                    <View style={styles.priceRight}>
-                      <Text style={styles.priceLabel}>FAIR VALUE ({analysis.compsCount} COMPS)</Text>
-                      <Text style={styles.fairPrice}>
-                        ${analysis.fairValueUsd.toFixed(0)} ·{" "}
-                        {analysis.fairValueSol.toFixed(3)} SOL
-                      </Text>
-                    </View>
-                  </View>
-
-                  {expanded ? (
-                    <View style={styles.compsPanel}>
-                      <Text style={styles.rangeText}>
-                        Range: ${analysis.lowUsd.toFixed(0)} – $
-                        {analysis.highUsd.toFixed(0)} · SOL @ $
-                        {analysis.solUsdRate.toFixed(0)}
-                      </Text>
-                      {analysis.comps.slice(0, 3).map((comp, idx) => (
-                        <Pressable
-                          key={`${comp.url}-${idx}`}
-                          onPress={() => void Linking.openURL(comp.url)}
-                          style={styles.compRow}
-                        >
-                          <Text style={styles.compSource} numberOfLines={1}>
-                            {comp.source} · {comp.title}
-                          </Text>
-                          <Text style={styles.compPrice}>
-                            ${comp.priceUsd.toFixed(0)} ↗
-                          </Text>
-                        </Pressable>
-                      ))}
-                      <View style={styles.cardActions}>
-                        <Pressable
-                          onPress={async () => {
-                            const ok = await saveWatchlistAlert({
-                              walletAddress:
-                                publicKey?.toBase58() ?? "guest-watcher",
-                              assetAddress: asset.assetAddress,
-                              assetName: asset.name,
-                              targetDiscountPct: 10,
-                            });
-                            if (ok) {
-                              setStatusBanner(
-                                `Dip alert saved to Supabase for ${asset.name}.`
-                              );
-                            }
-                          }}
-                          style={styles.actionBtn}
-                        >
-                          <Text style={styles.actionBtnText}>+ Watch Dip Alert</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ) : (
-                    <Text style={styles.tapHint}>Tap to inspect Firecrawl comps →</Text>
-                  )}
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      )}
     </Screen>
   );
 }
@@ -333,18 +370,17 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   hero: {
-    gap: spacing.sm,
-    paddingTop: spacing.md,
+    gap: spacing.xs,
   },
   heroTop: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
   },
   heroText: {
     flex: 1,
-    gap: spacing.xs,
+    gap: 2,
   },
   eyebrow: {
     ...typography.label,
@@ -354,18 +390,16 @@ const styles = StyleSheet.create({
     ...typography.display,
     color: colors.text,
   },
-  subtitle: {
-    ...typography.body,
-    color: colors.muted,
-    lineHeight: 22,
-  },
   filterRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
     flexWrap: "wrap",
   },
   chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: radius.pill,
@@ -375,12 +409,12 @@ const styles = StyleSheet.create({
   },
   chipActive: {
     backgroundColor: colors.accentSoft,
-    borderColor: "rgba(245, 196, 81, 0.5)",
+    borderColor: "rgba(255, 203, 50, 0.55)",
   },
   scanChip: {
     marginLeft: "auto",
     backgroundColor: colors.accentSoft,
-    borderColor: "rgba(245, 196, 81, 0.6)",
+    borderColor: "rgba(255, 203, 50, 0.55)",
   },
   chipText: {
     ...typography.small,
@@ -391,12 +425,7 @@ const styles = StyleSheet.create({
     color: colors.accent,
   },
   section: {
-    gap: spacing.sm,
-  },
-  sectionLabel: {
-    ...typography.label,
-    fontSize: 11,
-    color: colors.faint,
+    gap: spacing.md,
   },
   list: {
     gap: spacing.md,
@@ -409,6 +438,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     gap: spacing.sm,
     ...shadows.card,
+  },
+  dealCardHot: {
+    borderColor: "rgba(34, 197, 94, 0.4)",
   },
   cardTop: {
     flexDirection: "row",
@@ -454,6 +486,14 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontWeight: "700",
   },
+  tapRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   tapHint: {
     ...typography.small,
     color: colors.faint,
@@ -463,7 +503,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    gap: 6,
+    gap: 8,
   },
   rangeText: {
     ...typography.small,
@@ -472,6 +512,7 @@ const styles = StyleSheet.create({
   compRow: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "center",
     gap: spacing.sm,
     paddingVertical: 3,
   },
@@ -479,6 +520,11 @@ const styles = StyleSheet.create({
     ...typography.small,
     color: colors.muted,
     flex: 1,
+  },
+  compRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   compPrice: {
     ...typography.small,
@@ -492,12 +538,15 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     flex: 1,
-    paddingVertical: spacing.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: spacing.sm + 2,
     borderRadius: radius.md,
     backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: "center",
+    borderColor: colors.borderStrong,
   },
   actionBtnText: {
     ...typography.small,
