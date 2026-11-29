@@ -110,6 +110,49 @@ export function toListingContext(summary: AssetSummary) {
   };
 }
 
+export type CatalogEntry = {
+  asset: {
+    assetAddress: string;
+    kind: AssetKind;
+    name: string;
+    category: string;
+    searchQuery: string;
+    grade?: string | null;
+  };
+  askSol?: number;
+  analysis: DealAnalysis;
+};
+
+export type FeedActivityItem = {
+  id: string;
+  kind: "firecrawl_scan" | "voice_turn" | "watchlist_alert";
+  title: string;
+  detail: string;
+  timestamp: string;
+  sourceEngine?: string;
+};
+
+export async function fetchMarketCatalog(
+  forceRefresh = false
+): Promise<{ solUsdRate: number; items: CatalogEntry[] }> {
+  const res = await fetch(
+    `${API_URL}/api/market/catalog${forceRefresh ? "?refresh=true" : ""}`
+  );
+  if (!res.ok) {
+    throw new Error(`Catalog API returned ${res.status}`);
+  }
+  return (await res.json()) as { solUsdRate: number; items: CatalogEntry[] };
+}
+
+export async function fetchFeedActivity(): Promise<FeedActivityItem[]> {
+  const res = await fetch(`${API_URL}/api/activity`);
+  if (!res.ok) {
+    throw new Error(`Activity API returned ${res.status}`);
+  }
+  const data = (await res.json()) as { items?: FeedActivityItem[] };
+  return data.items ?? [];
+}
+
 export async function fetchServerHealth(): Promise<HealthStatus | null> {
   try {
     const res = await fetch(`${API_URL}/api/health`);

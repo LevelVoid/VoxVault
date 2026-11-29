@@ -1,9 +1,10 @@
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { AssetCard } from "../components/AssetCard";
+import { Badge } from "../components/Badge";
 import { Banner } from "../components/Banner";
 import { EmptyState } from "../components/EmptyState";
 import { LoadingView, Screen } from "../components/Screen";
@@ -11,63 +12,84 @@ import { WalletButton } from "../components/WalletButton";
 import { describeError } from "../lib/errors";
 import {
   evaluateMarketListings,
+  fetchMarketCatalog,
+  saveWatchlistAlert,
+  type CatalogEntry,
   type DealAnalysis,
 } from "../lib/intelligence";
 import { fetchActiveListings, resolveListing } from "../lib/marketplace";
 import type { AssetSummary } from "../lib/types";
 import type { RootStackParamList } from "../navigation/types";
-import { colors, radius, spacing, typography } from "../theme";
+import { colors, radius, shadows, spacing, typography } from "../theme";
 import { useAppWallet } from "../wallet/context";
 
-type Filter = "all" | "ticket" | "collectible";
+type CategoryFilter = "all" | "Pokémon TCG" | "Sports Card" | "One Piece TCG";
 
-const filters: Array<{ key: Filter; label: string }> = [
+const filters: Array<{ key: CategoryFilter; label: string }> = [
   { key: "all", label: "All" },
-  { key: "collectible", label: "Collectibles" },
-  { key: "ticket", label: "Passes" },
+  { key: "Pokémon TCG", label: "Pokémon" },
+  { key: "Sports Card", label: "Sports" },
+  { key: "One Piece TCG", label: "One Piece" },
 ];
 
 export function MarketplaceScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { program } = useAppWallet();
+  const { program, publicKey } = useAppWallet();
 
-  const [items, setItems] = useState<AssetSummary[]>([]);
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const [onChainItems, setOnChainItems] = useState<AssetSummary[]>([]);
   const [valuations, setValuations] = useState<Record<string, DealAnalysis>>({});
   const [scanningComps, setScanningComps] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<CategoryFilter>("all");
 
   const load = useCallback(
     async (isRefresh = false, forceComps = false) => {
       if (isRefresh) setRefreshing(true);
       if (forceComps) setScanningComps(true);
       setError(null);
-      try {
-        const records = await fetchActiveListings(program);
-        const summaries = await Promise.all(
-          records.map(async (record) => {
-            try {
-              return await resolveListing(
-                program,
-                record.publicKey,
-                record.account
-              );
-            } catch {
-              return null;
-            }
-          })
-        );
-        const valid = summaries.filter((summary): summary is AssetSummary =>
-          Boolean(summary)
-        );
-        setItems(valid);
+      setStatusBanner(null);
 
-        if (valid.length > 0) {
-          const vals = await evaluateMarketListings(valid, forceComps);
+      try {
+        const [catalogRes, activeRecords] = await Promise.all([
+          fetchMarketCatalog(forceComps),
+          fetchActiveListings(program).catch(() => []),
+        ]);
+
+        setCatalog(catalogRes.items);
+
+        const resolved = await Promise.all(
+          activeRecords.map((record) =>
+            resolveListing(program, record.publicKey, record.account).catch(
+              () => null
+            )
+          )
+        );
+        const validOnChain = resolved.filter(
+          (summary): summary is AssetSummary =>
+            Boolean(summary) && summary!.kind === "collectible"
+        );
+        setOnChainItems(validOnChain);
+
+        if (validOnChain.length > 0) {
+          const vals = await evaluateMarketListings(validOnChain, forceComps);
           setValuations(vals);
+        }
+
+        if (forceComps) {
+          const liveCount = catalogRes.items.filter(
+            (i) => i.analysis.sourceEngine === "firecrawl"
+          ).length;
+          setStatusBanner(
+            liveCount > 0
+              ? `Firecrawl refreshed live market comps for ${liveCount}/${catalogRes.items.length} collectibles.`
+              : `Refreshed ${catalogRes.items.length} collectibles (add FIRECRAWL_API_KEY in .env for live web scraping).`
+          );
         }
       } catch (cause) {
         setError(describeError(cause));
@@ -86,18 +108,18 @@ export function MarketplaceScreen() {
     }, [load])
   );
 
-  const visible = useMemo(
+  const visibleCatalog = useMemo(
     () =>
       filter === "all"
-        ? items
-        : items.filter((item) => item.kind === filter),
-    [items, filter]
+        ? catalog
+        : catalog.filter((entry) => entry.asset.category === filter),
+    [catalog, filter]
   );
 
   return (
     <Screen
       refreshing={refreshing}
-      onRefresh={() => void load(true)}
+      onRefresh={() => void load(true, false)}
       contentStyle={styles.content}
     >
       <View style={styles.hero}>
@@ -109,8 +131,8 @@ export function MarketplaceScreen() {
           <WalletButton />
         </View>
         <Text style={styles.subtitle}>
-          Live Solana Devnet collectibles & passes enriched with Firecrawl fair-value
-          market comps and atomic MWA settlement.
+          Graded collectibles tracked against real-world Firecrawl sold comps
+          and settled atomically on Solana Mobile.
         </Text>
       </View>
 
@@ -134,52 +156,174 @@ export function MarketplaceScreen() {
           accessibilityRole="button"
           disabled={scanningComps}
           onPress={() => void load(false, true)}
-          style={[styles.chip, styles.chipActive]}
+          style={[styles.chip, styles.scanChip]}
         >
           <Text style={[styles.chipText, styles.chipTextActive]}>
             {scanningComps ? "Scanning…" : "↻ Scan Comps"}
           </Text>
         </Pressable>
-        <Text style={styles.count}>
-          {visible.length} live {visible.length === 1 ? "listing" : "listings"}
-        </Text>
       </View>
+
+      {statusBanner ? (
+        <Banner
+          kind="success"
+          message={statusBanner}
+          onDismiss={() => setStatusBanner(null)}
+        />
+      ) : null}
 
       {error ? (
         <Banner kind="error" message={error} onDismiss={() => setError(null)} />
       ) : null}
 
-      {loading && items.length === 0 ? <LoadingView /> : null}
+      {loading && catalog.length === 0 ? <LoadingView /> : null}
 
-      {!loading && visible.length === 0 ? (
-        <EmptyState
-          glyph="◇"
-          title="No live listings"
-          message="Listings appear here as soon as an issuer or collector escrows an asset. Pull down to refresh."
-        />
+      {onChainItems.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>LIVE ON-CHAIN ESCROW</Text>
+          <View style={styles.list}>
+            {onChainItems.map((summary) => (
+              <AssetCard
+                key={`escrow-${summary.asset.toBase58()}`}
+                summary={summary}
+                valuation={valuations[summary.asset.toBase58()]}
+                onPress={() =>
+                  navigation.navigate("AssetDetail", {
+                    asset: summary.asset.toBase58(),
+                    kind: summary.kind,
+                    listing: summary.listing?.toBase58(),
+                  })
+                }
+              />
+            ))}
+          </View>
+        </View>
       ) : null}
 
-      <View style={styles.list}>
-        {visible.map((summary) => (
-          <AssetCard
-            key={`${summary.kind}-${summary.asset.toBase58()}`}
-            summary={summary}
-            valuation={valuations[summary.asset.toBase58()]}
-            onPress={() =>
-              navigation.navigate("AssetDetail", {
-                asset: summary.asset.toBase58(),
-                kind: summary.kind,
-                listing: summary.listing?.toBase58(),
-              })
-            }
-          />
-        ))}
-      </View>
+      {!loading && visibleCatalog.length === 0 ? (
+        <EmptyState
+          glyph="◇"
+          title="No collectibles matched"
+          message="Start the VoxVault server (`npm --prefix server run dev`) and pull down to scan live comps."
+        />
+      ) : (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>
+            TRACKED COLLECTIBLES · {visibleCatalog.length} GRADED ASSETS
+          </Text>
+          <View style={styles.list}>
+            {visibleCatalog.map(({ asset, askSol, analysis }) => {
+              const expanded = expandedId === asset.assetAddress;
+              const isUnderpriced = analysis.verdict === "UNDERPRICED";
+              const isOverpriced = analysis.verdict === "OVERPRICED";
 
-      <Text style={styles.disclaimer}>
-        Demo marketplace · all events and collectibles are simulated. Assets are
-        real Solana Devnet accounts created by the AssetX program.
-      </Text>
+              return (
+                <Pressable
+                  key={asset.assetAddress}
+                  onPress={() =>
+                    setExpandedId(expanded ? null : asset.assetAddress)
+                  }
+                  style={styles.dealCard}
+                >
+                  <View style={styles.cardTop}>
+                    <View style={styles.badgeGroup}>
+                      <Badge label={asset.category.toUpperCase()} tone="collectible" />
+                      {analysis.discountPct != null ? (
+                        <Badge
+                          label={
+                            analysis.discountPct >= 7
+                              ? `${analysis.discountPct}% BELOW MKT`
+                              : analysis.discountPct <= -7
+                                ? `${Math.abs(analysis.discountPct)}% ABOVE MKT`
+                                : "FAIR VALUE"
+                          }
+                          tone={
+                            isUnderpriced
+                              ? "success"
+                              : isOverpriced
+                                ? "danger"
+                                : "muted"
+                          }
+                        />
+                      ) : null}
+                    </View>
+                    <Text style={styles.sourceTag}>
+                      {analysis.sourceEngine === "firecrawl"
+                        ? "FIRECRAWL LIVE"
+                        : "CACHED COMPS"}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.cardName}>{asset.name}</Text>
+
+                  <View style={styles.priceRow}>
+                    <View>
+                      <Text style={styles.priceLabel}>ASK PRICE</Text>
+                      <Text style={styles.askPrice}>
+                        {askSol != null ? `${askSol.toFixed(2)} SOL` : "Unlisted"}
+                      </Text>
+                    </View>
+                    <View style={styles.priceRight}>
+                      <Text style={styles.priceLabel}>FAIR VALUE ({analysis.compsCount} COMPS)</Text>
+                      <Text style={styles.fairPrice}>
+                        ${analysis.fairValueUsd.toFixed(0)} ·{" "}
+                        {analysis.fairValueSol.toFixed(3)} SOL
+                      </Text>
+                    </View>
+                  </View>
+
+                  {expanded ? (
+                    <View style={styles.compsPanel}>
+                      <Text style={styles.rangeText}>
+                        Range: ${analysis.lowUsd.toFixed(0)} – $
+                        {analysis.highUsd.toFixed(0)} · SOL @ $
+                        {analysis.solUsdRate.toFixed(0)}
+                      </Text>
+                      {analysis.comps.slice(0, 3).map((comp, idx) => (
+                        <Pressable
+                          key={`${comp.url}-${idx}`}
+                          onPress={() => void Linking.openURL(comp.url)}
+                          style={styles.compRow}
+                        >
+                          <Text style={styles.compSource} numberOfLines={1}>
+                            {comp.source} · {comp.title}
+                          </Text>
+                          <Text style={styles.compPrice}>
+                            ${comp.priceUsd.toFixed(0)} ↗
+                          </Text>
+                        </Pressable>
+                      ))}
+                      <View style={styles.cardActions}>
+                        <Pressable
+                          onPress={async () => {
+                            const ok = await saveWatchlistAlert({
+                              walletAddress:
+                                publicKey?.toBase58() ?? "guest-watcher",
+                              assetAddress: asset.assetAddress,
+                              assetName: asset.name,
+                              targetDiscountPct: 10,
+                            });
+                            if (ok) {
+                              setStatusBanner(
+                                `Dip alert saved to Supabase for ${asset.name}.`
+                              );
+                            }
+                          }}
+                          style={styles.actionBtn}
+                        >
+                          <Text style={styles.actionBtnText}>+ Watch Dip Alert</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : (
+                    <Text style={styles.tapHint}>Tap to inspect Firecrawl comps →</Text>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
     </Screen>
   );
 }
@@ -189,7 +333,7 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   hero: {
-    gap: spacing.md,
+    gap: spacing.sm,
     paddingTop: spacing.md,
   },
   heroTop: {
@@ -218,7 +362,7 @@ const styles = StyleSheet.create({
   filterRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: spacing.xs,
     flexWrap: "wrap",
   },
   chip: {
@@ -233,6 +377,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentSoft,
     borderColor: "rgba(245, 196, 81, 0.5)",
   },
+  scanChip: {
+    marginLeft: "auto",
+    backgroundColor: colors.accentSoft,
+    borderColor: "rgba(245, 196, 81, 0.6)",
+  },
   chipText: {
     ...typography.small,
     fontWeight: "700",
@@ -241,19 +390,118 @@ const styles = StyleSheet.create({
   chipTextActive: {
     color: colors.accent,
   },
-  count: {
-    ...typography.small,
+  section: {
+    gap: spacing.sm,
+  },
+  sectionLabel: {
+    ...typography.label,
+    fontSize: 11,
     color: colors.faint,
-    marginLeft: "auto",
   },
   list: {
     gap: spacing.md,
   },
-  disclaimer: {
-    ...typography.small,
-    fontSize: 11,
-    lineHeight: 16,
+  dealCard: {
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing.sm,
+    ...shadows.card,
+  },
+  cardTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  badgeGroup: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    flex: 1,
+  },
+  sourceTag: {
+    ...typography.label,
+    fontSize: 9,
     color: colors.faint,
-    paddingTop: spacing.md,
+  },
+  cardName: {
+    ...typography.heading,
+    color: colors.text,
+  },
+  priceRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    paddingTop: spacing.xs,
+  },
+  priceRight: {
+    alignItems: "flex-end",
+  },
+  priceLabel: {
+    ...typography.label,
+    fontSize: 9,
+    color: colors.faint,
+  },
+  askPrice: {
+    ...typography.heading,
+    color: colors.accent,
+  },
+  fairPrice: {
+    ...typography.body,
+    color: colors.text,
+    fontWeight: "700",
+  },
+  tapHint: {
+    ...typography.small,
+    color: colors.faint,
+  },
+  compsPanel: {
+    marginTop: spacing.xs,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    gap: 6,
+  },
+  rangeText: {
+    ...typography.small,
+    color: colors.muted,
+  },
+  compRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    paddingVertical: 3,
+  },
+  compSource: {
+    ...typography.small,
+    color: colors.muted,
+    flex: 1,
+  },
+  compPrice: {
+    ...typography.small,
+    color: colors.accent,
+    fontWeight: "700",
+  },
+  cardActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  actionBtn: {
+    flex: 1,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+  },
+  actionBtnText: {
+    ...typography.small,
+    color: colors.accent,
+    fontWeight: "700",
   },
 });

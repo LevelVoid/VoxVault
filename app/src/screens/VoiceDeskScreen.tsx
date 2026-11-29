@@ -54,9 +54,9 @@ type ChatTurn = {
 
 const QUICK_PROMPTS = [
   "What's the best deal below market right now?",
-  "Check live comps for Legendary Player",
-  "List my collectible 5% under fair value",
-  "Check price of PSA 9 Charizard VMAX",
+  "Check live comps for Charizard VMAX",
+  "Alert me on 15% dips for Lionel Messi Prizm",
+  "Check price of Pikachu Van Gogh PSA 9",
 ];
 
 export function VoiceDeskScreen() {
